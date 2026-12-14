@@ -1,0 +1,20 @@
+{
+  "name": "kilonova",
+  "version": "1.0.0",
+  "description": "Kilonova — Where frontier coding agents collide in real time to forge better software.",
+  "type": "module",
+  "license": "MIT",
+  "engines": {
+    "node": ">=22.0.0"
+  },
+  "bin": {
+    "kilonova": "./bin/kilonova.js",
+    "knova": "./bin/kilonova.js",
+    "kn": "./bin/kilonova.js"
+  },
+  "scripts": {
+    "start": "node bin/kilonova.js",
+    "test": "node --test test/*.test.js"
+  },
+  "dependencies": {}
+}

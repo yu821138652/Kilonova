@@ -1,0 +1,25 @@
+{
+  "kilonova-sync": {
+    "SessionStart": [
+      {
+        "type": "command",
+        "command": "node \"{{KILONOVA_BIN}}\" hook agy session-start",
+        "timeout": 10
+      }
+    ],
+    "PreInvocation": [
+      {
+        "type": "command",
+        "command": "node \"{{KILONOVA_BIN}}\" hook agy pre-invocation",
+        "timeout": 10
+      }
+    ],
+    "Stop": [
+      {
+        "type": "command",
+        "command": "node \"{{KILONOVA_BIN}}\" hook agy stop",
+        "timeout": 10
+      }
+    ]
+  }
+}

@@ -1,0 +1,12 @@
+{
+  "name": "kilonova",
+  "displayName": "Kilonova",
+  "description": "Autonomous Swarm-style dual-star collaboration between Antigravity and Codex right inside Antigravity Desktop: multi-round live relay dialogue, shared room ledger, advisory file leases, incremental hook sync, and async semantic delegation.",
+  "version": "1.0.0",
+  "logo": "assets/logo.svg",
+  "suggestedPrompts": [
+    "Launch autonomous Antigravity + Codex collaboration on a goal and watch the live dual-star dialogue in Kilonova",
+    "Bind this workspace to a Kilonova room, sync shared context with Codex, and review active leases",
+    "Write a bounded implementation spec and delegate a focused coding or adversarial review task to Codex"
+  ]
+}

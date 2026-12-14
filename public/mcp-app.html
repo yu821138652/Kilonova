@@ -1,0 +1,2644 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-theme="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Kilonova</title>
+  <style>
+    :root {
+      color-scheme: dark;
+      --bg-base: var(--color-background-primary, #0a0e17);
+      --bg-sidebar: var(--color-background-secondary, #0f1523);
+      --bg-surface: var(--color-background-secondary, #121929);
+      --bg-elevated: var(--color-background-tertiary, #182236);
+      --bg-card-internal: rgba(15, 22, 38, 0.72);
+      --bg-hover: rgba(148, 163, 184, 0.1);
+      --text-primary: var(--color-text-primary, #f1f5f9);
+      --text-secondary: var(--color-text-secondary, #94a3b8);
+      --text-muted: var(--color-text-tertiary, #64748b);
+      --border: var(--color-border-primary, rgba(148, 163, 184, 0.17));
+      --border-soft: var(--color-border-secondary, rgba(148, 163, 184, 0.1));
+      --font-sans: var(--font-sans, -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif);
+      --font-mono: "JetBrains Mono", "Cascadia Code", "Fira Code", Consolas, monospace;
+
+      --agy: #22d3ee;
+      --agy-bg: rgba(34, 211, 238, 0.11);
+      --agy-border: rgba(34, 211, 238, 0.3);
+
+      --codex: #818cf8;
+      --codex-bg: rgba(129, 140, 248, 0.12);
+      --codex-border: rgba(129, 140, 248, 0.32);
+
+      --report: #10b981;
+      --report-bg: rgba(16, 185, 129, 0.12);
+      --report-border: rgba(16, 185, 129, 0.36);
+
+      --ok: var(--color-text-success, #10b981);
+      --warn: var(--color-text-warning, #f59e0b);
+      --danger: var(--color-text-danger, #f43f5e);
+      --code-bg: #070a12;
+      --fade-bg: #121929;
+      --fade-internal: #0f1626;
+      --shadow: 0 12px 32px rgba(0, 0, 0, 0.38);
+    }
+
+    html[data-theme="dark"] {
+      color-scheme: dark;
+    }
+
+    html[data-theme="light"] {
+      color-scheme: light;
+      --bg-base: var(--color-background-primary, #f8fafc);
+      --bg-sidebar: var(--color-background-secondary, #f1f5f9);
+      --bg-surface: var(--color-background-secondary, #ffffff);
+      --bg-elevated: var(--color-background-tertiary, #f1f5f9);
+      --bg-card-internal: #f8fafc;
+      --bg-hover: rgba(15, 23, 42, 0.05);
+      --text-primary: var(--color-text-primary, #0f172a);
+      --text-secondary: var(--color-text-secondary, #475569);
+      --text-muted: var(--color-text-tertiary, #64748b);
+      --border: var(--color-border-primary, rgba(15, 23, 42, 0.14));
+      --border-soft: var(--color-border-secondary, rgba(15, 23, 42, 0.08));
+      --agy: #0891b2;
+      --agy-bg: rgba(8, 145, 178, 0.1);
+      --agy-border: rgba(8, 145, 178, 0.3);
+      --codex: #4f46e5;
+      --codex-bg: rgba(79, 70, 229, 0.1);
+      --codex-border: rgba(79, 70, 229, 0.28);
+      --report: #059669;
+      --report-bg: rgba(5, 150, 105, 0.1);
+      --report-border: rgba(5, 150, 105, 0.32);
+      --code-bg: #f1f5f9;
+      --fade-bg: #ffffff;
+      --fade-internal: #f8fafc;
+      --shadow: 0 8px 24px rgba(15, 23, 42, 0.12);
+    }
+
+    *, *::before, *::after { box-sizing: border-box; }
+
+    html, body {
+      margin: 0;
+      padding: 0;
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      background: var(--bg-base);
+      color: var(--text-primary);
+      font-family: var(--font-sans);
+      font-size: 13.5px;
+      line-height: 1.56;
+      -webkit-font-smoothing: antialiased;
+    }
+
+    button, input, select, textarea { font-family: inherit; color: inherit; }
+    select { color-scheme: inherit; }
+    select option {
+      background-color: var(--bg-surface);
+      color: var(--text-primary);
+    }
+    button { cursor: pointer; }
+    code { font-family: var(--font-mono); }
+    .hidden { display: none !important; }
+
+    ::-webkit-scrollbar { width: 5px; height: 5px; }
+    ::-webkit-scrollbar-track { background: transparent; }
+    ::-webkit-scrollbar-thumb { background: rgba(148, 163, 184, 0.24); border-radius: 999px; }
+    ::-webkit-scrollbar-thumb:hover { background: rgba(148, 163, 184, 0.42); }
+
+    /* ========================================================================
+       Adaptive Shell:
+       - Wide Global Panel (>= 860px): Left Control Rail + Right Main Stage
+       - Narrow Side Pane (< 860px): Compact Top Bar + Quick Strip + Stream
+       ======================================================================== */
+    .shell {
+      display: flex;
+      width: 100%;
+      height: 100vh;
+      min-height: 440px;
+      overflow: hidden;
+      background: var(--bg-base);
+    }
+
+    /* ==================== WIDE LEFT SIDEBAR (>= 860px) ==================== */
+    .wide-sidebar {
+      display: none;
+      width: 280px;
+      flex-shrink: 0;
+      flex-direction: column;
+      background: var(--bg-sidebar);
+      border-right: 1px solid var(--border-soft);
+      overflow-y: auto;
+      padding: 12px;
+      gap: 14px;
+    }
+
+    .main-column {
+      flex: 1;
+      min-width: 0;
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+      position: relative;
+    }
+
+    .narrow-only { display: flex; }
+    .wide-only { display: none; }
+
+    @media (min-width: 860px) {
+      .wide-sidebar { display: flex; }
+      .narrow-only { display: none !important; }
+      .wide-only { display: flex; }
+    }
+
+    /* Sidebar Sections */
+    .sb-brand {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      padding-bottom: 10px;
+      border-bottom: 1px solid var(--border-soft);
+    }
+    .sb-brand-left {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+    .brand-icon {
+      width: 26px;
+      height: 26px;
+      border-radius: 7px;
+      background: var(--bg-elevated);
+      border: 1px solid var(--border-soft);
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      flex-shrink: 0;
+    }
+    .brand-title {
+      font-size: 14.5px;
+      font-weight: 800;
+      letter-spacing: 0.01em;
+    }
+
+    .sb-section {
+      display: flex;
+      flex-direction: column;
+      gap: 7px;
+    }
+    .sb-label {
+      font-size: 11px;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+      color: var(--text-muted);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+    }
+
+    .room-list {
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+      max-height: 200px;
+      overflow-y: auto;
+    }
+    .room-item {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 6px;
+      padding: 7px 9px;
+      border-radius: 8px;
+      border: 1px solid transparent;
+      background: transparent;
+      text-align: left;
+      width: 100%;
+      transition: background 0.14s, border-color 0.14s;
+    }
+    .room-item:hover { background: var(--bg-hover); }
+    .room-item.active {
+      background: var(--agy-bg);
+      border-color: var(--agy-border);
+    }
+    .room-item-main {
+      min-width: 0;
+      flex: 1;
+    }
+    .room-item-name {
+      font-size: 12.5px;
+      font-weight: 600;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      color: var(--text-primary);
+    }
+    .room-item-path {
+      font-family: var(--font-mono);
+      font-size: 10.5px;
+      color: var(--text-muted);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    /* Segmented Controls & Model/Effort Cards */
+    .control-card {
+      padding: 9px 10px;
+      border-radius: 9px;
+      background: var(--bg-surface);
+      border: 1px solid var(--border-soft);
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+    .ctrl-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 6px;
+      font-size: 12px;
+    }
+    .ctrl-name { color: var(--text-secondary); font-weight: 600; white-space: nowrap; }
+
+    .seg {
+      display: inline-flex;
+      padding: 2px;
+      border-radius: 7px;
+      background: var(--bg-base);
+      border: 1px solid var(--border-soft);
+    }
+    .seg button {
+      border: none;
+      background: transparent;
+      color: var(--text-muted);
+      font-size: 11px;
+      font-weight: 600;
+      padding: 3px 8px;
+      border-radius: 5px;
+      transition: all 0.14s;
+      white-space: nowrap;
+    }
+    .seg button.active {
+      background: var(--bg-elevated);
+      color: var(--text-primary);
+      box-shadow: 0 1px 3px rgba(0, 0, 0, 0.2);
+    }
+    .seg button.active.warn {
+      background: rgba(244, 63, 94, 0.18);
+      color: var(--danger);
+    }
+
+    .agent-cfg {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      padding: 8px 9px;
+      border-radius: 8px;
+      background: var(--bg-base);
+      border: 1px solid var(--border-soft);
+    }
+    .agent-cfg-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      font-size: 11.8px;
+      font-weight: 700;
+    }
+    .agent-cfg.agy .agent-cfg-head { color: var(--agy); }
+    .agent-cfg.codex .agent-cfg-head { color: var(--codex); }
+
+    .cfg-grid {
+      display: grid;
+      grid-template-columns: 1.3fr 0.9fr;
+      gap: 6px;
+    }
+
+    .compact-select, .field-input {
+      width: 100%;
+      height: 28px;
+      padding: 0 7px;
+      border-radius: 6px;
+      border: 1px solid var(--border);
+      background: var(--bg-surface);
+      color: var(--text-primary);
+      font-size: 11.5px;
+      outline: none;
+    }
+    .compact-select:focus, .field-input:focus { border-color: var(--agy); }
+
+    .cli-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      font-family: var(--font-mono);
+      font-size: 10.5px;
+      color: var(--text-muted);
+    }
+    .dot {
+      width: 6px;
+      height: 6px;
+      border-radius: 50%;
+      background: var(--text-muted);
+      display: inline-block;
+      flex-shrink: 0;
+    }
+    .dot.ok { background: var(--ok); }
+    .dot.missing { background: var(--danger); }
+
+    /* ==================== TOP HEADER (MAIN COLUMN) ==================== */
+    .topbar {
+      flex-shrink: 0;
+      padding: 8px 12px;
+      background: var(--bg-surface);
+      border-bottom: 1px solid var(--border-soft);
+      display: flex;
+      flex-direction: column;
+      gap: 7px;
+      z-index: 20;
+    }
+
+    .topbar-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      min-width: 0;
+    }
+
+    .topbar-left {
+      display: flex;
+      align-items: center;
+      gap: 7px;
+      min-width: 0;
+      flex: 1;
+    }
+
+    .wide-room-meta {
+      min-width: 0;
+      flex-direction: column;
+      gap: 1px;
+    }
+    .wide-room-title {
+      font-size: 14px;
+      font-weight: 700;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .wide-room-sub {
+      font-family: var(--font-mono);
+      font-size: 11px;
+      color: var(--text-muted);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .room-select {
+      height: 28px;
+      max-width: 190px;
+      min-width: 90px;
+      flex: 1;
+      padding: 0 8px;
+      border-radius: 7px;
+      border: 1px solid var(--border);
+      background: var(--bg-elevated);
+      color: var(--text-primary);
+      font-size: 12px;
+      font-weight: 600;
+      outline: none;
+    }
+
+    .topbar-actions {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      flex-shrink: 0;
+    }
+
+    .btn {
+      height: 28px;
+      padding: 0 9px;
+      border-radius: 7px;
+      border: 1px solid var(--border);
+      background: var(--bg-elevated);
+      color: var(--text-primary);
+      font-size: 11.8px;
+      font-weight: 600;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 4px;
+      white-space: nowrap;
+      transition: all 0.14s;
+    }
+    .btn:hover:not(:disabled) { border-color: var(--agy); }
+    .btn:disabled { opacity: 0.45; cursor: not-allowed; }
+    .btn-primary {
+      border-color: var(--agy-border);
+      background: var(--agy-bg);
+      color: var(--agy);
+    }
+    .btn-primary:hover:not(:disabled) { background: rgba(34, 211, 238, 0.2); }
+    .btn-ghost {
+      border-color: transparent;
+      background: transparent;
+      color: var(--text-secondary);
+    }
+    .btn-ghost:hover:not(:disabled) { background: var(--bg-hover); color: var(--text-primary); border-color: var(--border-soft); }
+    .btn-danger {
+      border-color: rgba(244, 63, 94, 0.45);
+      background: rgba(244, 63, 94, 0.14);
+      color: var(--danger);
+    }
+    .btn-sm { height: 24px; padding: 0 8px; font-size: 11.2px; border-radius: 6px; }
+
+    .status-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      height: 24px;
+      padding: 0 8px;
+      border-radius: 999px;
+      font-size: 11.2px;
+      font-weight: 600;
+      color: var(--text-secondary);
+      background: var(--bg-elevated);
+      border: 1px solid var(--border-soft);
+      white-space: nowrap;
+    }
+    .status-pill .dot { background: var(--ok); }
+    .status-pill.busy-agy { color: var(--agy); background: var(--agy-bg); border-color: var(--agy-border); }
+    .status-pill.busy-agy .dot { background: var(--agy); animation: pulse 1.1s infinite; }
+    .status-pill.busy-codex { color: var(--codex); background: var(--codex-bg); border-color: var(--codex-border); }
+    .status-pill.busy-codex .dot { background: var(--codex); animation: pulse 1.1s infinite; }
+
+    /* Narrow Side-Pane Quick Controls Strip (always visible on <860px) */
+    .quick-strip {
+      display: flex;
+      align-items: center;
+      gap: 5px;
+      flex-wrap: wrap;
+    }
+    .q-pill {
+      height: 23px;
+      padding: 0 8px;
+      border-radius: 999px;
+      border: 1px solid var(--border-soft);
+      background: var(--bg-elevated);
+      color: var(--text-secondary);
+      font-size: 11px;
+      font-weight: 600;
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      white-space: nowrap;
+    }
+    .q-pill:hover { border-color: var(--agy); color: var(--text-primary); }
+    .q-pill.active { border-color: var(--agy-border); background: var(--agy-bg); color: var(--agy); }
+    .q-pill.danger { border-color: rgba(244, 63, 94, 0.5); background: rgba(244, 63, 94, 0.14); color: var(--danger); }
+
+    /* Popover Drawers */
+    .drawer {
+      flex-shrink: 0;
+      background: var(--bg-surface);
+      border-bottom: 1px solid var(--border);
+      padding: 11px 14px;
+      display: flex;
+      flex-direction: column;
+      gap: 9px;
+      box-shadow: var(--shadow);
+      z-index: 18;
+    }
+    .field-grid {
+      display: grid;
+      grid-template-columns: 1fr 1.4fr;
+      gap: 8px;
+    }
+    @media (max-width: 560px) {
+      .field-grid { grid-template-columns: 1fr; }
+    }
+
+    .toast {
+      flex-shrink: 0;
+      padding: 6px 14px;
+      font-size: 12px;
+      border-bottom: 1px solid var(--border-soft);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+    }
+    .toast.info { background: var(--agy-bg); color: var(--text-primary); }
+    .toast.warn { background: rgba(245, 158, 11, 0.14); color: var(--warn); }
+    .toast.error { background: rgba(244, 63, 94, 0.14); color: var(--danger); }
+
+    /* ========================================================================
+       Main Conversation Stream (Audience-Clarity + Auto-Collapse!)
+       ======================================================================== */
+    .stage {
+      flex: 1;
+      min-height: 0;
+      position: relative;
+      display: flex;
+      flex-direction: column;
+    }
+
+    .stream {
+      flex: 1;
+      overflow-y: auto;
+      padding: 14px 14px 20px;
+    }
+
+    .stream-inner {
+      width: 100%;
+      max-width: 860px;
+      margin: 0 auto;
+      display: flex;
+      flex-direction: column;
+      gap: 11px;
+    }
+
+    .empty-state {
+      margin: 36px auto;
+      max-width: 440px;
+      text-align: center;
+      padding: 24px 20px;
+      border-radius: 14px;
+      background: var(--bg-surface);
+      border: 1px dashed var(--border);
+    }
+    .empty-state h2 { margin: 8px 0 6px; font-size: 15px; }
+    .empty-state p { margin: 0 0 14px; font-size: 12.5px; color: var(--text-secondary); }
+
+    .jump-btn {
+      position: absolute;
+      bottom: 12px;
+      left: 50%;
+      transform: translateX(-50%);
+      padding: 5px 12px;
+      border-radius: 999px;
+      border: 1px solid var(--agy-border);
+      background: var(--bg-surface);
+      color: var(--agy);
+      font-size: 11.5px;
+      font-weight: 600;
+      box-shadow: var(--shadow);
+      z-index: 10;
+    }
+
+    /* Message Cards by Audience Type */
+    .msg {
+      border-radius: 11px;
+      padding: 10px 13px;
+      background: var(--bg-surface);
+      border: 1px solid var(--border-soft);
+      position: relative;
+    }
+
+    /* 1. User Directive */
+    .msg.aud-user {
+      background: var(--bg-elevated);
+      border-color: var(--border);
+    }
+
+    /* 2. Report to User (Highlighted, high-signal!) */
+    .msg.aud-report {
+      border-color: var(--report-border);
+      border-left: 3px solid var(--report);
+      box-shadow: 0 4px 16px rgba(0, 0, 0, 0.14);
+    }
+
+    /* 3. Internal Agent-to-Agent Collaboration (Clearly scoped!) */
+    .msg.aud-internal {
+      background: var(--bg-card-internal);
+      border-style: dashed;
+      border-color: var(--border);
+      border-left-style: solid;
+      border-left-width: 3px;
+    }
+    .msg.aud-internal.sender-agy { border-left-color: var(--agy); }
+    .msg.aud-internal.sender-codex { border-left-color: var(--codex); }
+
+    @media (min-width: 860px) {
+      .msg.aud-internal { margin-left: 18px; }
+    }
+
+    .msg.kind-error {
+      border-left: 3px solid var(--danger);
+      border-color: rgba(244, 63, 94, 0.35);
+    }
+
+    .msg-head {
+      display: flex;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 6px;
+      margin-bottom: 7px;
+      font-size: 12px;
+    }
+
+    .aud-badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      font-size: 10.5px;
+      font-weight: 700;
+      padding: 1px 7px;
+      border-radius: 999px;
+      white-space: nowrap;
+    }
+    .aud-badge.report {
+      background: var(--report-bg);
+      border: 1px solid var(--report-border);
+      color: var(--report);
+    }
+    .aud-badge.internal {
+      background: var(--bg-elevated);
+      border: 1px solid var(--border);
+      color: var(--text-secondary);
+    }
+    .aud-badge.user {
+      background: var(--bg-base);
+      border: 1px solid var(--border);
+      color: var(--text-primary);
+    }
+
+    .who {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      font-weight: 700;
+    }
+    .sender-agy .who { color: var(--agy); }
+    .sender-codex .who { color: var(--codex); }
+    .sender-human .who { color: var(--text-primary); }
+
+    .avatar {
+      width: 19px;
+      height: 19px;
+      border-radius: 5px;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 10px;
+      font-weight: 800;
+    }
+    .sender-agy .avatar { background: var(--agy-bg); color: var(--agy); border: 1px solid var(--agy-border); }
+    .sender-codex .avatar { background: var(--codex-bg); color: var(--codex); border: 1px solid var(--codex-border); }
+    .sender-human .avatar { background: var(--bg-hover); color: var(--text-primary); border: 1px solid var(--border); }
+
+    .route-arrow {
+      font-size: 11.5px;
+      font-weight: 600;
+      color: var(--text-secondary);
+    }
+
+    .chip {
+      font-size: 10.5px;
+      font-weight: 600;
+      padding: 1px 6px;
+      border-radius: 999px;
+      background: var(--bg-elevated);
+      border: 1px solid var(--border-soft);
+      color: var(--text-secondary);
+      white-space: nowrap;
+    }
+    .chip-action { background: var(--agy-bg); border-color: var(--agy-border); color: var(--agy); }
+    .chip-aborted { background: rgba(244, 63, 94, 0.14); border-color: rgba(244, 63, 94, 0.35); color: var(--danger); }
+
+    .msg-head-right {
+      margin-left: auto;
+      display: inline-flex;
+      align-items: center;
+      gap: 7px;
+    }
+
+    .msg-time {
+      font-family: var(--font-mono);
+      font-size: 10.5px;
+      color: var(--text-muted);
+    }
+
+    .btn-fold-inline {
+      border: 1px solid var(--border-soft);
+      background: var(--bg-base);
+      color: var(--text-secondary);
+      font-size: 10.8px;
+      font-weight: 600;
+      padding: 1px 7px;
+      border-radius: 5px;
+    }
+    .btn-fold-inline:hover { border-color: var(--agy); color: var(--agy); }
+
+    /* Collapsible Long Message Body */
+    .msg-body-wrap {
+      position: relative;
+    }
+    .msg-body-wrap.collapsed {
+      max-height: 98px;
+      overflow: hidden;
+    }
+    .msg-body-wrap.collapsed::after {
+      content: "";
+      position: absolute;
+      left: 0;
+      right: 0;
+      bottom: 0;
+      height: 44px;
+      background: linear-gradient(to bottom, transparent, var(--fade-bg));
+      pointer-events: none;
+    }
+    .msg.aud-internal .msg-body-wrap.collapsed::after {
+      background: linear-gradient(to bottom, transparent, var(--fade-internal));
+    }
+
+    .expand-bar {
+      margin-top: 6px;
+      width: 100%;
+      height: 27px;
+      border-radius: 7px;
+      border: 1px solid var(--border-soft);
+      background: var(--bg-base);
+      color: var(--text-secondary);
+      font-size: 11.5px;
+      font-weight: 600;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 5px;
+      transition: all 0.14s;
+    }
+    .expand-bar:hover {
+      border-color: var(--agy-border);
+      color: var(--agy);
+      background: var(--agy-bg);
+    }
+
+    .files-strip {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 5px;
+      margin-bottom: 7px;
+    }
+    .file-pill {
+      font-family: var(--font-mono);
+      font-size: 10.8px;
+      padding: 2px 7px;
+      border-radius: 5px;
+      border: 1px solid var(--border-soft);
+      background: var(--bg-base);
+      color: var(--text-secondary);
+    }
+    .file-pill:hover { border-color: var(--agy); color: var(--agy); }
+
+    /* Compact System / Relay Divider */
+    .sys-line {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      font-size: 11.2px;
+      color: var(--text-muted);
+      padding: 1px 4px;
+    }
+    .sys-line::before, .sys-line::after {
+      content: "";
+      flex: 1;
+      height: 1px;
+      background: var(--border-soft);
+    }
+    .sys-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      padding: 2px 10px;
+      border-radius: 999px;
+      background: var(--bg-surface);
+      border: 1px solid var(--border-soft);
+      max-width: 92%;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+    .sys-pill .c-agy { color: var(--agy); font-weight: 700; }
+    .sys-pill .c-codex { color: var(--codex); font-weight: 700; }
+
+    /* Collapsible Steps (Thinking & Tool calls) */
+    .steps-box {
+      margin-bottom: 7px;
+      border-radius: 7px;
+      border: 1px solid var(--border-soft);
+      background: var(--bg-base);
+      overflow: hidden;
+    }
+    .steps-box > summary {
+      list-style: none;
+      display: flex;
+      align-items: center;
+      gap: 7px;
+      padding: 5px 9px;
+      font-size: 11.2px;
+      color: var(--text-secondary);
+      cursor: pointer;
+      user-select: none;
+    }
+    .steps-box > summary::-webkit-details-marker { display: none; }
+    .steps-box > summary:hover { color: var(--text-primary); background: var(--bg-hover); }
+    .steps-chev { font-size: 9px; transition: transform 0.14s; }
+    .steps-box[open] .steps-chev { transform: rotate(90deg); }
+    .steps-body {
+      border-top: 1px solid var(--border-soft);
+      padding: 7px 9px;
+      display: flex;
+      flex-direction: column;
+      gap: 5px;
+      max-height: 240px;
+      overflow-y: auto;
+    }
+    .step-thought {
+      font-family: var(--font-mono);
+      font-size: 11px;
+      color: var(--text-secondary);
+      white-space: pre-wrap;
+      word-break: break-word;
+      padding: 6px 8px;
+      border-radius: 6px;
+      background: var(--bg-surface);
+    }
+    .step-tool {
+      display: flex;
+      align-items: baseline;
+      gap: 6px;
+      font-family: var(--font-mono);
+      font-size: 11px;
+      color: var(--text-secondary);
+    }
+    .step-tool-state { font-weight: 700; flex-shrink: 0; }
+    .step-tool-state.done { color: var(--ok); }
+    .step-tool-state.running { color: var(--agy); }
+    .step-tool-state.error { color: var(--danger); }
+
+    /* Markdown */
+    .msg-body { font-size: 13.2px; word-break: break-word; }
+    .msg-body > :first-child { margin-top: 0; }
+    .msg-body > :last-child { margin-bottom: 0; }
+    .md-p { margin: 0 0 7px; }
+    .md-h { margin: 11px 0 5px; font-weight: 700; line-height: 1.35; }
+    .md-h1 { font-size: 15px; }
+    .md-h2 { font-size: 14px; }
+    .md-h3, .md-h4 { font-size: 13.2px; }
+    .md-list { margin: 4px 0 7px; padding-left: 20px; }
+    .md-list li { margin: 2px 0; }
+    .md-blockquote { margin: 6px 0; padding: 4px 10px; border-left: 2px solid var(--border); color: var(--text-secondary); }
+    .md-inline-code { font-size: 11.8px; padding: 1px 5px; border-radius: 4px; background: var(--code-bg); border: 1px solid var(--border-soft); }
+    .md-code-block { margin: 8px 0; border-radius: 8px; border: 1px solid var(--border-soft); background: var(--code-bg); overflow: hidden; }
+    .md-code-head { display: flex; align-items: center; justify-content: space-between; padding: 4px 10px; border-bottom: 1px solid var(--border-soft); font-family: var(--font-mono); font-size: 10.5px; color: var(--text-muted); }
+    .md-copy-btn { border: none; background: transparent; color: var(--text-secondary); font-size: 11px; padding: 1px 5px; border-radius: 4px; }
+    .md-copy-btn:hover { background: var(--bg-hover); color: var(--text-primary); }
+    .md-pre { margin: 0; padding: 8px 10px; overflow-x: auto; font-family: var(--font-mono); font-size: 11.6px; line-height: 1.5; }
+    .diff-line { display: block; }
+    .diff-add { background: rgba(16, 185, 129, 0.14); color: #6ee7b7; }
+    .diff-del { background: rgba(244, 63, 94, 0.14); color: #fda4af; }
+    .diff-hunk { color: var(--agy); }
+    html[data-theme="light"] .diff-add { color: #047857; }
+    html[data-theme="light"] .diff-del { color: #be123c; }
+    .md-table-wrap { overflow-x: auto; margin: 8px 0; }
+    .md-table { width: 100%; border-collapse: collapse; font-size: 12px; }
+    .md-table th, .md-table td { padding: 5px 8px; border: 1px solid var(--border-soft); text-align: left; vertical-align: top; }
+    .md-table th { background: var(--bg-elevated); font-weight: 600; }
+    .mention-pill { display: inline-block; padding: 0 5px; border-radius: 4px; font-weight: 600; font-size: 11.8px; }
+    .mention-agy { background: var(--agy-bg); color: var(--agy); }
+    .mention-codex { background: var(--codex-bg); color: var(--codex); }
+    .mention-all { background: var(--bg-elevated); color: var(--text-primary); }
+
+    /* Approval Card */
+    .approval-card {
+      border-radius: 11px;
+      padding: 11px 13px;
+      background: rgba(245, 158, 11, 0.08);
+      border: 1px solid rgba(245, 158, 11, 0.42);
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+    .approval-code { margin: 0; padding: 7px 9px; border-radius: 6px; background: var(--code-bg); font-family: var(--font-mono); font-size: 11.5px; overflow-x: auto; }
+    .approval-actions { display: flex; gap: 8px; }
+    .btn-allow { height: 28px; padding: 0 12px; border-radius: 7px; border: 1px solid rgba(16, 185, 129, 0.5); background: rgba(16, 185, 129, 0.16); color: var(--ok); font-size: 12px; font-weight: 700; }
+    .btn-deny { height: 28px; padding: 0 12px; border-radius: 7px; border: 1px solid rgba(244, 63, 94, 0.45); background: rgba(244, 63, 94, 0.14); color: var(--danger); font-size: 12px; font-weight: 700; }
+
+    /* Bottom Composer */
+    .composer-wrap {
+      flex-shrink: 0;
+      padding: 8px 14px 12px;
+      background: var(--bg-base);
+      border-top: 1px solid var(--border-soft);
+    }
+    .composer-box {
+      max-width: 860px;
+      margin: 0 auto;
+      border-radius: 11px;
+      border: 1px solid var(--border);
+      background: var(--bg-surface);
+      padding: 8px 10px 7px;
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+    .composer-box:focus-within { border-color: var(--agy-border); }
+    .composer-input {
+      width: 100%;
+      min-height: 36px;
+      max-height: 130px;
+      resize: none;
+      border: none;
+      background: transparent;
+      color: var(--text-primary);
+      font-size: 13px;
+      line-height: 1.5;
+      outline: none;
+    }
+    .composer-input::placeholder { color: var(--text-muted); }
+    .composer-bar { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
+    .route-pills { display: inline-flex; align-items: center; gap: 4px; }
+    .route-pill {
+      height: 24px;
+      padding: 0 8px;
+      border-radius: 999px;
+      border: 1px solid transparent;
+      background: transparent;
+      color: var(--text-muted);
+      font-size: 11.4px;
+      font-weight: 600;
+    }
+    .route-pill:hover { color: var(--text-primary); background: var(--bg-hover); }
+    .route-pill.active { background: var(--agy-bg); border-color: var(--agy-border); color: var(--agy); }
+    .route-pill[data-target="codex"].active { background: var(--codex-bg); border-color: var(--codex-border); color: var(--codex); }
+
+    .btn-send {
+      height: 28px;
+      padding: 0 13px;
+      border-radius: 8px;
+      border: none;
+      background: linear-gradient(135deg, #06b6d4, #4f46e5);
+      color: #fff;
+      font-size: 12px;
+      font-weight: 700;
+    }
+    .btn-steer {
+      height: 28px;
+      padding: 0 10px;
+      border-radius: 8px;
+      border: 1px solid rgba(245, 158, 11, 0.5);
+      background: rgba(245, 158, 11, 0.16);
+      color: var(--warn);
+      font-size: 11.8px;
+      font-weight: 700;
+    }
+
+    .spinner {
+      display: inline-block;
+      width: 11px;
+      height: 11px;
+      border-radius: 50%;
+      border: 2px solid currentColor;
+      border-top-color: transparent;
+      animation: spin 0.75s linear infinite;
+      flex-shrink: 0;
+    }
+    .cursor {
+      display: inline-block;
+      width: 6px;
+      height: 13px;
+      margin-left: 2px;
+      vertical-align: -2px;
+      background: currentColor;
+      opacity: 0.75;
+      animation: blink 0.9s steps(2) infinite;
+    }
+    @keyframes spin { to { transform: rotate(360deg); } }
+    @keyframes pulse { 0%, 100% { opacity: 1; } 50% { opacity: 0.35; } }
+    @keyframes blink { 0%, 100% { opacity: 0.8; } 50% { opacity: 0; } }
+  </style>
+</head>
+<body>
+  <div class="shell" id="shell">
+    <!-- ==================== WIDE LEFT WORKSPACE SIDEBAR (>= 860px) ==================== -->
+    <aside class="wide-sidebar" id="wide-sidebar" aria-label="Kilonova 工作区控制栏">
+      <div class="sb-brand">
+        <div class="sb-brand-left">
+          <div class="brand-icon">
+            <svg width="16" height="16" viewBox="0 0 44 44" fill="none" aria-hidden="true">
+              <circle cx="14" cy="23" r="6" fill="#22D3EE" />
+              <circle cx="30" cy="21" r="6" fill="#818CF8" />
+              <path d="M22 14 L23.5 20.5 L30 22 L23.5 23.5 L22 30 L20.5 23.5 L14 22 L20.5 20.5 Z" fill="#FDE68A" />
+            </svg>
+          </div>
+          <span class="brand-title">Kilonova</span>
+        </div>
+        <button type="button" class="btn btn-primary btn-sm" data-open-create="1">+ 新建房间</button>
+      </div>
+
+      <!-- Rooms List (always visible!) -->
+      <div class="sb-section">
+        <div class="sb-label">
+          <span>协作房间</span>
+          <span id="sb-room-count">0</span>
+        </div>
+        <div class="room-list" id="sb-room-list"></div>
+      </div>
+
+      <!-- Collaboration Mode Controls (always visible!) -->
+      <div class="sb-section" id="sb-controls-sec">
+        <div class="sb-label"><span>协作策略</span></div>
+        <div class="control-card">
+          <div class="ctrl-row">
+            <span class="ctrl-name">分工</span>
+            <div class="seg" data-seg="roleMode">
+              <button type="button" data-val="split">规划+实现</button>
+              <button type="button" data-val="dual-write">回合双写</button>
+            </div>
+          </div>
+          <div class="ctrl-row">
+            <span class="ctrl-name">权限</span>
+            <div class="seg" data-seg="permissionMode">
+              <button type="button" data-val="sandbox-approve">沙箱审批</button>
+              <button type="button" data-val="full-auto" class="warn-opt">⚡ 全放开</button>
+            </div>
+          </div>
+          <div class="ctrl-row">
+            <span class="ctrl-name">对话语言</span>
+            <div class="seg" data-seg="language">
+              <button type="button" data-val="zh">中文</button>
+              <button type="button" data-val="en">English</button>
+            </div>
+          </div>
+          <div class="ctrl-row">
+            <span class="ctrl-name">单聊同步</span>
+            <div class="seg" data-seg="mirrorDesktopChat">
+              <button type="button" data-val="true">开启</button>
+              <button type="button" data-val="false">关闭</button>
+            </div>
+          </div>
+          <div class="ctrl-row">
+            <span class="ctrl-name">接力上限</span>
+            <label style="display:inline-flex;align-items:center;gap:4px;font-size:11.5px;color:var(--text-secondary)">
+              <input type="number" class="field-input" id="sb-relay" min="1" max="30" value="6" style="width:58px;height:26px;text-align:center;padding:0 4px" aria-label="最大接力轮数" />
+              <span>轮</span>
+            </label>
+          </div>
+        </div>
+      </div>
+
+      <!-- Model & Reasoning Effort Selectors (always visible!) -->
+      <div class="sb-section" id="sb-models-sec">
+        <div class="sb-label"><span>模型与思考程度</span></div>
+        <div class="control-card">
+          <div class="agent-cfg agy">
+            <div class="agent-cfg-head">
+              <span>Antigravity</span>
+              <span class="cli-pill"><span class="dot" id="sb-dot-agy"></span>agy</span>
+            </div>
+            <div class="cfg-grid">
+              <select class="compact-select" data-model-select="agyModel" aria-label="Antigravity 模型"></select>
+              <select class="compact-select" data-effort-select="agyEffort" aria-label="Antigravity 思考程度"></select>
+            </div>
+            <div class="hidden" data-model-hint="agy" style="font-size:10.8px;color:var(--warn);line-height:1.4"></div>
+          </div>
+
+          <div class="agent-cfg codex">
+            <div class="agent-cfg-head">
+              <span>Codex</span>
+              <span class="cli-pill"><span class="dot" id="sb-dot-codex"></span>codex</span>
+            </div>
+            <div class="cfg-grid">
+              <select class="compact-select" data-model-select="codexModel" aria-label="Codex 模型"></select>
+              <select class="compact-select" data-effort-select="codexEffort" aria-label="Codex 思考程度"></select>
+            </div>
+            <div class="hidden" data-model-hint="codex" style="font-size:10.8px;color:var(--warn);line-height:1.4"></div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Active Leases (only shown when present) -->
+      <div class="sb-section hidden" id="sb-leases-sec">
+        <div class="sb-label"><span>活跃文件租约</span></div>
+        <div class="control-card" id="sb-leases-list" style="gap:5px"></div>
+      </div>
+
+      <div style="margin-top:auto;padding-top:8px;border-top:1px solid var(--border-soft);display:flex;justify-content:flex-end">
+        <button type="button" class="btn btn-ghost btn-sm" data-delete-room="1" style="color:var(--danger)">删除当前房间</button>
+      </div>
+    </aside>
+
+    <!-- ==================== MAIN STAGE ==================== -->
+    <div class="main-column">
+      <!-- Top Header (adapts to wide vs narrow) -->
+      <header class="topbar">
+        <div class="topbar-row">
+          <div class="topbar-left">
+            <!-- Narrow Side Pane Room Picker -->
+            <div class="narrow-only" style="align-items:center;gap:6px;flex:1;min-width:0">
+              <div class="brand-icon" style="width:24px;height:24px">
+                <svg width="15" height="15" viewBox="0 0 44 44" fill="none" aria-hidden="true">
+                  <circle cx="14" cy="23" r="6" fill="#22D3EE" />
+                  <circle cx="30" cy="21" r="6" fill="#818CF8" />
+                  <path d="M22 14 L23.5 20.5 L30 22 L23.5 23.5 L22 30 L20.5 23.5 L14 22 L20.5 20.5 Z" fill="#FDE68A" />
+                </svg>
+              </div>
+              <select class="room-select" id="room-select" aria-label="切换协作房间"></select>
+              <button type="button" class="btn btn-primary btn-sm" data-open-create="1">+ 新建</button>
+            </div>
+
+            <!-- Wide View Room Title -->
+            <div class="wide-only wide-room-meta">
+              <div style="display:flex;align-items:center;gap:6px;min-width:0">
+                <div class="wide-room-title" id="wide-room-title">Kilonova</div>
+                <button type="button" class="btn btn-ghost btn-sm" id="btn-rename-room" title="重命名房间（同步至 Antigravity 与 Codex 对话名）" style="height:22px;padding:0 5px;font-size:11px">✎</button>
+              </div>
+              <div class="wide-room-sub" id="wide-room-path"></div>
+            </div>
+          </div>
+
+          <div class="topbar-actions">
+            <span class="status-pill" id="status-pill">
+              <span class="dot"></span>
+              <span id="status-text">空闲</span>
+            </span>
+            <button type="button" class="btn btn-danger btn-sm hidden" id="btn-stop">停止</button>
+            <button type="button" class="btn btn-ghost btn-sm" id="btn-toggle-fold-all" title="一键展开或折叠所有长消息">全部展开</button>
+            <button type="button" class="btn btn-ghost btn-sm" id="btn-restart" title="重载 Kilonova 运行时、重新检测 agy/codex 登录态与真实模型列表">⟳ 重启</button>
+            <button type="button" class="btn btn-ghost btn-sm" id="btn-refresh" title="立即刷新对话状态">↻ 刷新</button>
+          </div>
+        </div>
+
+        <!-- Narrow Side Pane Quick Controls Strip (always visible on < 860px!) -->
+        <div class="quick-strip narrow-only" id="narrow-quick-strip">
+          <button type="button" class="q-pill" id="q-role">规划+实现</button>
+          <button type="button" class="q-pill" id="q-perm">沙箱审批</button>
+          <button type="button" class="q-pill" id="q-lang" title="切换 Antigravity 与 Codex 对话语言">中文</button>
+          <button type="button" class="q-pill" id="q-mirror" title="是否将 Antigravity / Codex 桌面单聊自动同步到此房间">单聊同步: 开</button>
+          <button type="button" class="q-pill" id="q-models">⚙ 模型与思考</button>
+          <button type="button" class="q-pill" id="q-rename" title="重命名房间（同步至 AGY & Codex）">✎ 改名</button>
+        </div>
+      </header>
+
+      <!-- Collapsible Inline Rename Room Bar -->
+      <form class="drawer hidden" id="drawer-rename" novalidate>
+        <div style="display:flex;align-items:center;justify-content:space-between;font-size:12px">
+          <strong>重命名协作房间</strong>
+          <span style="color:var(--text-muted)">同步更新 Kilonova、Antigravity 与 Codex 对话名</span>
+        </div>
+        <div style="display:flex;gap:7px">
+          <input type="text" class="field-input" id="rename-input" placeholder="输入新的房间 / 对话名称" style="flex:1" required />
+          <button type="button" class="btn btn-sm" id="btn-rename-cancel">取消</button>
+          <button type="submit" class="btn btn-primary btn-sm" id="btn-rename-submit">保存同步</button>
+        </div>
+      </form>
+
+      <!-- Collapsible Create Room Form -->
+      <form class="drawer hidden" id="drawer-create" novalidate>
+        <div style="display:flex;align-items:center;justify-content:space-between;font-size:12px">
+          <strong>新建协作房间</strong>
+          <span style="color:var(--text-muted)">同一项目可按不同对话/主题创建多个房间</span>
+        </div>
+        <div class="field-grid">
+          <input type="text" class="field-input" id="create-name" placeholder="房间名称（如：面板重构、登录排查）" />
+          <input type="text" class="field-input" id="create-path" placeholder="项目文件夹绝对路径 *" required />
+        </div>
+        <div style="display:flex;justify-content:flex-end;gap:7px">
+          <button type="button" class="btn btn-sm" id="btn-create-cancel">取消</button>
+          <button type="submit" class="btn btn-primary btn-sm" id="btn-create-submit">创建并进入</button>
+        </div>
+      </form>
+
+      <!-- Narrow Side-Pane Model & Effort Popover -->
+      <section class="drawer hidden" id="drawer-narrow-models">
+        <div style="display:flex;align-items:center;justify-content:space-between;font-size:12px">
+          <strong>模型、思考程度与房间设置</strong>
+          <button type="button" class="btn btn-ghost btn-sm" id="btn-close-narrow-models">收起</button>
+        </div>
+        <div class="agent-cfg agy">
+          <div class="agent-cfg-head"><span>Antigravity</span></div>
+          <div class="cfg-grid">
+            <select class="compact-select" data-model-select="agyModel" aria-label="Antigravity 模型"></select>
+            <select class="compact-select" data-effort-select="agyEffort" aria-label="Antigravity 思考程度"></select>
+          </div>
+          <div class="hidden" data-model-hint="agy" style="font-size:10.8px;color:var(--warn);line-height:1.4"></div>
+        </div>
+        <div class="agent-cfg codex">
+          <div class="agent-cfg-head"><span>Codex</span></div>
+          <div class="cfg-grid">
+            <select class="compact-select" data-model-select="codexModel" aria-label="Codex 模型"></select>
+            <select class="compact-select" data-effort-select="codexEffort" aria-label="Codex 思考程度"></select>
+          </div>
+          <div class="hidden" data-model-hint="codex" style="font-size:10.8px;color:var(--warn);line-height:1.4"></div>
+        </div>
+        <div style="display:flex;align-items:center;justify-content:space-between;gap:8px">
+          <label style="font-size:11.5px;color:var(--text-secondary);display:inline-flex;align-items:center;gap:6px">
+            接力上限
+            <input type="number" class="field-input" id="narrow-relay" min="1" max="30" value="6" style="width:58px;height:26px;text-align:center;padding:0 4px" aria-label="最大接力轮数" />
+            <span>轮</span>
+          </label>
+          <button type="button" class="btn btn-ghost btn-sm" data-delete-room="1" style="color:var(--danger)">删除房间</button>
+        </div>
+      </section>
+
+      <!-- Transient Toast -->
+      <div class="toast info hidden" id="toast" role="status"><span id="toast-text"></span></div>
+
+      <!-- Conversation Stream -->
+      <main class="stage">
+        <div class="stream" id="stream" role="log" aria-live="polite">
+          <div class="stream-inner" id="stream-inner"></div>
+        </div>
+        <button type="button" class="jump-btn hidden" id="btn-jump">↓ 最新消息</button>
+      </main>
+
+      <!-- Bottom Composer -->
+      <footer class="composer-wrap">
+        <div class="composer-box">
+          <textarea
+            id="composer-input"
+            class="composer-input"
+            rows="1"
+            placeholder="输入目标或消息，Antigravity 与 Codex 将在此实时协同（Enter 发送，Shift+Enter 换行）…"
+          ></textarea>
+          <div class="composer-bar">
+            <div class="route-pills" id="route-pills">
+              <button type="button" class="route-pill active" data-target="auto">✦ 自动协同</button>
+              <button type="button" class="route-pill" data-target="codex">@Codex</button>
+              <button type="button" class="route-pill" data-target="agy">@AGY</button>
+              <button type="button" class="route-pill" data-target="all">@双方</button>
+            </div>
+            <div style="display:flex;align-items:center;gap:6px">
+              <button type="button" class="btn-send" id="btn-send">发送</button>
+              <button type="button" class="btn-steer hidden" id="btn-steer">打断纠偏</button>
+              <button type="button" class="btn btn-sm hidden" id="btn-queue">排队</button>
+            </div>
+          </div>
+        </div>
+      </footer>
+    </div>
+  </div>
+
+  <script>
+    (function () {
+      'use strict';
+
+      const PROTOCOL_VERSION = '2026-01-26';
+      const FAST_POLL_MS = 1500;
+      const IDLE_POLL_MS = 4000;
+
+      const EMPTY_CATALOG = {
+        agy: { status: 'unprobed', models: [], error: null },
+        codex: { status: 'unprobed', models: [], error: null },
+      };
+
+      const EFFORT_LABELS = {
+        minimal: '极低',
+        low: '低 (Low)',
+        medium: '中 (Medium)',
+        high: '高 (High)',
+        xhigh: '超高 (XHigh)',
+        max: '最大 (Max)',
+        ultra: '极深 (Ultra)',
+        persistent: '持续 (Persistent)',
+      };
+
+      const state = {
+        connected: false,
+        room: null,
+        rooms: [],
+        roomId: null,
+        projectPath: null,
+        clis: null,
+        modelCatalog: EMPTY_CATALOG,
+        liveStatus: { activeAgent: null, relayActive: false, turnCount: 0, maxRelayTurns: 6 },
+        activeMessage: null,
+        pendingApprovals: [],
+        messages: [],
+        leases: [],
+        conflicts: [],
+        jobs: [],
+        target: 'auto',
+        autoScroll: true,
+        expandAll: false,
+        expandedMsgs: new Set(),
+        collapsedMsgs: new Set(),
+        openDetails: new Set(),
+        pollTimer: null,
+        pollInFlight: false,
+        toastTimer: null,
+        deleteArmed: false,
+        deleteTimer: null,
+        lastStreamSig: '',
+        submitting: false,
+      };
+
+      const dom = {
+        shell: document.getElementById('shell'),
+        sbRoomCount: document.getElementById('sb-room-count'),
+        sbRoomList: document.getElementById('sb-room-list'),
+        sbControlsSec: document.getElementById('sb-controls-sec'),
+        sbModelsSec: document.getElementById('sb-models-sec'),
+        sbRelay: document.getElementById('sb-relay'),
+        sbDotAgy: document.getElementById('sb-dot-agy'),
+        sbDotCodex: document.getElementById('sb-dot-codex'),
+        sbLeasesSec: document.getElementById('sb-leases-sec'),
+        sbLeasesList: document.getElementById('sb-leases-list'),
+
+        roomSelect: document.getElementById('room-select'),
+        wideRoomTitle: document.getElementById('wide-room-title'),
+        wideRoomPath: document.getElementById('wide-room-path'),
+        statusPill: document.getElementById('status-pill'),
+        statusText: document.getElementById('status-text'),
+        btnStop: document.getElementById('btn-stop'),
+        btnToggleFoldAll: document.getElementById('btn-toggle-fold-all'),
+        btnRestart: document.getElementById('btn-restart'),
+        btnRefresh: document.getElementById('btn-refresh'),
+        btnRenameRoom: document.getElementById('btn-rename-room'),
+
+        qRole: document.getElementById('q-role'),
+        qPerm: document.getElementById('q-perm'),
+        qLang: document.getElementById('q-lang'),
+        qMirror: document.getElementById('q-mirror'),
+        qModels: document.getElementById('q-models'),
+        qRename: document.getElementById('q-rename'),
+        narrowRelay: document.getElementById('narrow-relay'),
+        drawerRename: document.getElementById('drawer-rename'),
+        renameInput: document.getElementById('rename-input'),
+        btnRenameCancel: document.getElementById('btn-rename-cancel'),
+        btnRenameSubmit: document.getElementById('btn-rename-submit'),
+        drawerCreate: document.getElementById('drawer-create'),
+        createName: document.getElementById('create-name'),
+        createPath: document.getElementById('create-path'),
+        btnCreateCancel: document.getElementById('btn-create-cancel'),
+        btnCreateSubmit: document.getElementById('btn-create-submit'),
+        drawerNarrowModels: document.getElementById('drawer-narrow-models'),
+        btnCloseNarrowModels: document.getElementById('btn-close-narrow-models'),
+
+        toast: document.getElementById('toast'),
+        toastText: document.getElementById('toast-text'),
+        stream: document.getElementById('stream'),
+        streamInner: document.getElementById('stream-inner'),
+        btnJump: document.getElementById('btn-jump'),
+
+        composerInput: document.getElementById('composer-input'),
+        routePills: document.getElementById('route-pills'),
+        btnSend: document.getElementById('btn-send'),
+        btnSteer: document.getElementById('btn-steer'),
+        btnQueue: document.getElementById('btn-queue'),
+      };
+
+      // ======================================================================
+      // Safe HTML Escaping & Compact Markdown Renderer
+      // ======================================================================
+      const ESC = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' };
+      const esc = (s) => (s == null ? '' : String(s).replace(/[&<>"']/g, (c) => ESC[c]));
+
+      function renderDiffLines(text) {
+        return String(text || '').replace(/\r\n/g, '\n').split('\n').map((line) => {
+          const safe = esc(line) || '&nbsp;';
+          if (line.startsWith('@@')) return `<span class="diff-line diff-hunk">${safe}</span>`;
+          if (line.startsWith('+') && !line.startsWith('+++')) return `<span class="diff-line diff-add">${safe}</span>`;
+          if (line.startsWith('-') && !line.startsWith('---')) return `<span class="diff-line diff-del">${safe}</span>`;
+          return `<span class="diff-line">${safe}</span>`;
+        }).join('\n');
+      }
+
+      function highlightMentions(html) {
+        const parts = html.split(/(<[^>]+>)/g);
+        let inCode = 0;
+        return parts.map((p) => {
+          if (p.startsWith('<')) {
+            if (/^<code\b/i.test(p)) inCode += 1;
+            else if (/^<\/code>/i.test(p)) inCode = Math.max(0, inCode - 1);
+            return p;
+          }
+          if (inCode > 0) return p;
+          return p.replace(
+            /(^|[\s([{"'，。！？、；：])(@(?:antigravity|agy|codex|all))(?=$|[\s.,!?;:)\]}"'，。！？、；：])/gi,
+            (_, pre, m) => {
+              const l = m.toLowerCase();
+              const cls = (l === '@agy' || l === '@antigravity') ? 'mention-agy' : l === '@codex' ? 'mention-codex' : 'mention-all';
+              return `${pre}<span class="mention-pill ${cls}">${m}</span>`;
+            }
+          );
+        }).join('');
+      }
+
+      function renderInline(raw) {
+        if (!raw) return '';
+        const codes = [];
+        let t = String(raw).replace(/`([^`\n]+)`/g, (_, c) => {
+          const i = codes.length;
+          codes.push(`<code class="md-inline-code">${esc(c)}</code>`);
+          return `\u0000C${i}\u0000`;
+        });
+        t = esc(t);
+        t = t.replace(/\*\*\*([^*\n]+)\*\*\*/g, '<strong><em>$1</em></strong>');
+        t = t.replace(/\*\*([^*\n]+)\*\*/g, '<strong>$1</strong>');
+        t = t.replace(/(^|[^*])\*([^*\n]+)\*(?!\*)/g, '$1<em>$2</em>');
+        t = t.replace(/~~([^~\n]+)~~/g, '<del>$1</del>');
+        t = highlightMentions(t);
+        return t.replace(/\u0000C(\d+)\u0000/g, (_, i) => codes[Number(i)] || '');
+      }
+
+      function buildCode(lang, code) {
+        const clean = (lang || '').trim().toLowerCase() || 'text';
+        const isDiff = clean === 'diff' || clean === 'patch';
+        const body = isDiff ? renderDiffLines(code) : esc(code);
+        return `<div class="md-code-block"><div class="md-code-head"><span>${esc(clean)}</span><button type="button" class="md-copy-btn" data-copy-code="1">复制</button></div><pre class="md-pre"><code>${body}</code></pre></div>`;
+      }
+
+      function renderMarkdown(raw) {
+        if (!raw) return '';
+        const lines = String(raw).replace(/\r\n/g, '\n').split('\n');
+        const out = [];
+        const isSep = (l) => /^\s*\|?\s*:?-{3,}:?\s*(\|\s*:?-{3,}:?\s*)+\|?\s*$/.test(l);
+        const splitRow = (l) => l.trim().replace(/^\|/, '').replace(/\|$/, '').split('|').map((c) => c.trim());
+        let i = 0;
+        while (i < lines.length) {
+          const line = lines[i];
+          if (/^\s*$/.test(line)) { i += 1; continue; }
+          const fence = line.match(/^\s*(```|~~~)([^\s`~]*)\s*$/);
+          if (fence) {
+            const mark = fence[1], lang = fence[2] || '', buf = [];
+            i += 1;
+            while (i < lines.length) {
+              if (lines[i].trim().startsWith(mark)) { i += 1; break; }
+              buf.push(lines[i]);
+              i += 1;
+            }
+            out.push(buildCode(lang, buf.join('\n')));
+            continue;
+          }
+          const head = line.match(/^\s*(#{1,4})\s+(.+?)\s*#*$/);
+          if (head) {
+            const lvl = head[1].length;
+            out.push(`<h${lvl} class="md-h md-h${lvl}">${renderInline(head[2])}</h${lvl}>`);
+            i += 1;
+            continue;
+          }
+          if (line.includes('|') && i + 1 < lines.length && isSep(lines[i + 1])) {
+            const hdrs = splitRow(line);
+            i += 2;
+            const rows = [];
+            while (i < lines.length && lines[i].includes('|') && !/^\s*$/.test(lines[i])) {
+              rows.push(splitRow(lines[i]));
+              i += 1;
+            }
+            const th = hdrs.map((h) => `<th>${renderInline(h)}</th>`).join('');
+            const tb = rows.map((r) => `<tr>${hdrs.map((_, k) => `<td>${renderInline(r[k] || '')}</td>`).join('')}</tr>`).join('');
+            out.push(`<div class="md-table-wrap"><table class="md-table"><thead><tr>${th}</tr></thead><tbody>${tb}</tbody></table></div>`);
+            continue;
+          }
+          if (/^\s*>\s?/.test(line)) {
+            const q = [];
+            while (i < lines.length && /^\s*>\s?/.test(lines[i])) {
+              q.push(lines[i].replace(/^\s*>\s?/, ''));
+              i += 1;
+            }
+            out.push(`<blockquote class="md-blockquote">${renderMarkdown(q.join('\n'))}</blockquote>`);
+            continue;
+          }
+          if (/^\s*[-*+]\s+/.test(line)) {
+            const items = [];
+            while (i < lines.length && /^\s*[-*+]\s+/.test(lines[i])) {
+              items.push(`<li>${renderInline(lines[i].replace(/^\s*[-*+]\s+/, ''))}</li>`);
+              i += 1;
+            }
+            out.push(`<ul class="md-list">${items.join('')}</ul>`);
+            continue;
+          }
+          if (/^\s*\d+\.\s+/.test(line)) {
+            const items = [];
+            while (i < lines.length && /^\s*\d+\.\s+/.test(lines[i])) {
+              items.push(`<li>${renderInline(lines[i].replace(/^\s*\d+\.\s+/, ''))}</li>`);
+              i += 1;
+            }
+            out.push(`<ol class="md-list">${items.join('')}</ol>`);
+            continue;
+          }
+          const para = [];
+          while (
+            i < lines.length &&
+            !/^\s*$/.test(lines[i]) &&
+            !/^\s*(```|~~~)/.test(lines[i]) &&
+            !/^\s*#{1,4}\s+/.test(lines[i]) &&
+            !/^\s*>\s?/.test(lines[i]) &&
+            !/^\s*[-*+]\s+/.test(lines[i]) &&
+            !/^\s*\d+\.\s+/.test(lines[i])
+          ) {
+            para.push(lines[i]);
+            i += 1;
+          }
+          if (para.length) out.push(`<p class="md-p">${para.map((l) => renderInline(l)).join('<br />')}</p>`);
+        }
+        return out.join('\n');
+      }
+
+      // ======================================================================
+      // Helpers & Audience Classification
+      // ======================================================================
+      function agentName(a) {
+        if (a === 'agy' || a === 'antigravity') return 'Antigravity';
+        if (a === 'codex') return 'Codex';
+        if (a === 'human' || a === 'user') return '你';
+        return '系统';
+      }
+
+      function actionLabel(act) {
+        return ({
+          implement: '派发实现',
+          review: '代码审查',
+          adversarial_review: '对抗审查',
+          plan: '方案规划',
+          ask: '调研提问',
+        })[act] || '';
+      }
+
+      function shortPath(p) {
+        if (!p) return '';
+        const parts = String(p).replace(/\\/g, '/').split('/').filter(Boolean);
+        return parts.length <= 2 ? p : `…/${parts.slice(-2).join('/')}`;
+      }
+
+      function fmtTime(iso) {
+        if (!iso) return '';
+        const d = new Date(iso);
+        return Number.isNaN(d.getTime()) ? '' : d.toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit', hour12: false });
+      }
+
+      function isBusy() {
+        const s = state.liveStatus || {};
+        return Boolean(s.activeAgent || s.relayActive || state.activeMessage || (state.jobs || []).some((j) => j.status === 'running'));
+      }
+
+      function classifyAudience(m) {
+        const sender = m.sender || 'system';
+        if (sender === 'human') return { kind: 'user', peer: m.target || 'auto' };
+        const meta = m.meta || {};
+        const peerOfSender = sender === 'agy' ? 'codex' : sender === 'codex' ? 'agy' : null;
+        if (meta.delegated) {
+          return {
+            kind: 'internal',
+            peer: (m.target && ['agy', 'codex'].includes(m.target)) ? m.target : peerOfSender,
+            direction: meta.direction || 'request',
+          };
+        }
+        if (m.target && ['agy', 'codex'].includes(m.target) && m.target !== sender) {
+          return { kind: 'internal', peer: m.target, direction: 'chat' };
+        }
+        // Detect explicit @codex / @agy relay mention outside fenced code blocks
+        const cleaned = String(m.text || '').replace(/```[\s\S]*?```/g, '');
+        if (peerOfSender === 'codex' && /(^|\s)@codex\b/i.test(cleaned)) {
+          return { kind: 'internal', peer: 'codex', direction: 'relay' };
+        }
+        if (peerOfSender === 'agy' && /(^|\s)@(?:agy|antigravity)\b/i.test(cleaned)) {
+          return { kind: 'internal', peer: 'agy', direction: 'relay' };
+        }
+        return { kind: 'report', peer: 'human' };
+      }
+
+      function isLongMessage(m, audKind) {
+        const text = String(m.text || '');
+        const lines = text.split('\n').length;
+        if (audKind === 'internal') return text.length > 220 || lines > 5;
+        return text.length > 280 || lines > 6;
+      }
+
+      function shouldCollapseMessage(m, audKind, streaming) {
+        if (streaming) return false;
+        if (!isLongMessage(m, audKind)) return false;
+        if (state.expandedMsgs.has(m.id)) return false;
+        if (state.collapsedMsgs.has(m.id)) return true;
+        return !state.expandAll;
+      }
+
+      function showToast(text, kind = 'info', autoHideMs = 0) {
+        if (state.toastTimer) { clearTimeout(state.toastTimer); state.toastTimer = null; }
+        if (!text) { dom.toast.classList.add('hidden'); return; }
+        dom.toast.className = `toast ${kind}`;
+        dom.toastText.textContent = text;
+        dom.toast.classList.remove('hidden');
+        if (autoHideMs > 0) {
+          state.toastTimer = setTimeout(() => { dom.toast.classList.add('hidden'); state.toastTimer = null; }, autoHideMs);
+        }
+      }
+
+      async function copyText(str) {
+        if (!str) return false;
+        try { if (navigator.clipboard?.writeText) { await navigator.clipboard.writeText(str); return true; } } catch {}
+        try {
+          const ta = document.createElement('textarea');
+          ta.value = str; ta.style.cssText = 'position:fixed;opacity:0';
+          document.body.appendChild(ta); ta.select(); document.execCommand('copy'); ta.remove();
+          return true;
+        } catch { return false; }
+      }
+
+      // ======================================================================
+      // SEP-1865 MCP Apps Bridge
+      // ======================================================================
+      let nextRpcId = 1;
+      const pendingRpc = new Map();
+
+      function postToHost(msg) {
+        if (window.parent && window.parent !== window) window.parent.postMessage(msg, '*');
+      }
+
+      function sendRequest(method, params) {
+        const id = nextRpcId++;
+        return new Promise((resolve, reject) => {
+          const timer = setTimeout(() => { pendingRpc.delete(id); reject(new Error(`RPC timeout: ${method}`)); }, 20000);
+          pendingRpc.set(id, {
+            resolve: (v) => { clearTimeout(timer); resolve(v); },
+            reject: (e) => { clearTimeout(timer); reject(e); },
+          });
+          postToHost({ jsonrpc: '2.0', id, method, params: params || {} });
+        });
+      }
+
+      function sendNotification(method, params) {
+        postToHost({ jsonrpc: '2.0', method, params: params || {} });
+      }
+
+      function applyHostContext(ctx) {
+        if (!ctx || typeof ctx !== 'object') return;
+        if (ctx.theme === 'light' || ctx.theme === 'dark') document.documentElement.dataset.theme = ctx.theme;
+        const vars = ctx.styles?.variables;
+        if (vars && typeof vars === 'object') {
+          for (const [k, v] of Object.entries(vars)) {
+            if (typeof k === 'string' && k.startsWith('--') && typeof v === 'string') {
+              document.documentElement.style.setProperty(k, v);
+            }
+          }
+        }
+      }
+
+      function extractPayload(params) {
+        if (!params || typeof params !== 'object') return null;
+        if (params.structuredContent && typeof params.structuredContent === 'object') return params.structuredContent;
+        if (params.result?.structuredContent) return params.result.structuredContent;
+        if (params.room || params.rooms || params.recentMessages || params.liveStatus || params.jobs) return params;
+        return null;
+      }
+
+      function mergePayload(data) {
+        if (!data || typeof data !== 'object') return;
+
+        const prevRoomId = state.roomId;
+        if (Array.isArray(data.rooms)) state.rooms = data.rooms;
+
+        if (data.room && typeof data.room === 'object') {
+          state.room = data.room;
+          if (data.room.id) state.roomId = data.room.id;
+          if (data.room.projectPath) state.projectPath = data.room.projectPath;
+        } else if (data.room === null && data.tool === 'kilonova_room_control') {
+          state.room = null; state.roomId = null; state.projectPath = null;
+        } else if (Array.isArray(data.rooms) && data.rooms.length > 0 && !state.room) {
+          state.room = data.rooms[0];
+          state.roomId = data.rooms[0].id || null;
+          state.projectPath = data.rooms[0].projectPath || null;
+        }
+
+        if (prevRoomId && state.roomId && prevRoomId !== state.roomId) {
+          state.messages = [];
+          state.activeMessage = null;
+          state.pendingApprovals = [];
+          state.jobs = [];
+          state.leases = [];
+          state.conflicts = [];
+          state.expandedMsgs.clear();
+          state.collapsedMsgs.clear();
+          state.openDetails.clear();
+          state.autoScroll = true;
+          state.lastStreamSig = '';
+        }
+
+        if (data.clis && typeof data.clis === 'object') state.clis = data.clis;
+        if (data.modelCatalog && typeof data.modelCatalog === 'object') {
+          const normEntry = (entry) => {
+            if (Array.isArray(entry)) return { status: entry.length ? 'ok' : 'unprobed', models: entry, error: null };
+            if (entry && typeof entry === 'object') {
+              return {
+                status: entry.status || 'unprobed',
+                models: Array.isArray(entry.models) ? entry.models : [],
+                error: entry.error || null,
+              };
+            }
+            return { status: 'unprobed', models: [], error: null };
+          };
+          state.modelCatalog = {
+            agy: normEntry(data.modelCatalog.agy),
+            codex: normEntry(data.modelCatalog.codex),
+          };
+        }
+        if (data.liveStatus && typeof data.liveStatus === 'object') state.liveStatus = { ...state.liveStatus, ...data.liveStatus };
+        if (data.activeMessage !== undefined) state.activeMessage = data.activeMessage || null;
+        if (Array.isArray(data.pendingApprovals)) state.pendingApprovals = data.pendingApprovals;
+        if (Array.isArray(data.leases)) state.leases = data.leases;
+        if (Array.isArray(data.conflicts)) state.conflicts = data.conflicts;
+        if (Array.isArray(data.jobs)) state.jobs = data.jobs;
+
+        const incoming = Array.isArray(data.recentMessages) ? data.recentMessages : Array.isArray(data.messages) ? data.messages : null;
+        if (incoming !== null) state.messages = incoming;
+
+        renderAll();
+        schedulePoll();
+      }
+
+      window.addEventListener('message', (event) => {
+        const msg = event.data;
+        if (!msg || typeof msg !== 'object' || msg.jsonrpc !== '2.0') return;
+
+        if (msg.id !== undefined && !msg.method) {
+          const waiter = pendingRpc.get(msg.id);
+          if (waiter) {
+            pendingRpc.delete(msg.id);
+            if (msg.error) waiter.reject(new Error(msg.error.message || 'Host RPC error'));
+            else waiter.resolve(msg.result);
+          }
+          return;
+        }
+        if (msg.id !== undefined && msg.method) {
+          if (msg.method === 'ping' || msg.method === 'ui/resource-teardown') {
+            postToHost({ jsonrpc: '2.0', id: msg.id, result: {} });
+          } else {
+            postToHost({ jsonrpc: '2.0', id: msg.id, error: { code: -32601, message: `Method not found: ${msg.method}` } });
+          }
+          return;
+        }
+
+        const params = msg.params || {};
+        if (msg.method === 'ui/notifications/host-context-changed') applyHostContext(params);
+        else if (msg.method === 'ui/notifications/tool-input') {
+          const args = params.arguments || {};
+          if (args.roomId) state.roomId = args.roomId;
+          if (args.projectPath) state.projectPath = args.projectPath;
+        } else if (msg.method === 'ui/notifications/tool-result') {
+          if (params.isError) {
+            showToast(params.content?.[0]?.text || '操作执行失败', 'error', 5000);
+            return;
+          }
+          const payload = extractPayload(params);
+          if (payload) mergePayload(payload);
+        }
+      });
+
+      async function connectToHost() {
+        try {
+          const initRes = await sendRequest('ui/initialize', {
+            appInfo: { name: 'Kilonova', version: '0.3.2' },
+            appCapabilities: {},
+            protocolVersion: PROTOCOL_VERSION,
+          });
+          state.connected = true;
+          if (initRes?.hostContext) applyHostContext(initRes.hostContext);
+          sendNotification('ui/notifications/initialized', {});
+          setTimeout(() => syncRoom({ silent: true }), 220);
+        } catch {
+          state.connected = false;
+        }
+      }
+
+      async function callTool(name, args) {
+        if (!state.connected) return null;
+        const res = await sendRequest('tools/call', { name, arguments: args || {} });
+        if (res?.isError) throw new Error(res.content?.[0]?.text || '工具执行失败');
+        const payload = extractPayload(res);
+        if (payload) mergePayload(payload);
+        return payload;
+      }
+
+      async function openFile(relOrAbs) {
+        if (!state.connected || !relOrAbs) return;
+        let abs = String(relOrAbs);
+        if (!/^([a-zA-Z]:[\\/]|\/)/.test(abs) && state.projectPath) {
+          abs = `${state.projectPath.replace(/[\\/]+$/, '')}/${abs.replace(/^[\\/]+/, '')}`;
+        }
+        const norm = abs.replace(/\\/g, '/');
+        const uri = norm.startsWith('/') ? `file://${norm}` : `file:///${norm}`;
+        try { await sendRequest('com.google.antigravity/toggle-aux-pane', { tabType: 'fileView', uri }); } catch {}
+      }
+
+      // ======================================================================
+      // Auto-Refresh Loop
+      // ======================================================================
+      function stopPoll() {
+        if (state.pollTimer) { clearTimeout(state.pollTimer); state.pollTimer = null; }
+      }
+
+      function schedulePoll() {
+        stopPoll();
+        if (!state.connected || document.hidden) return;
+        const delay = (isBusy() || state.pendingApprovals.length > 0) ? FAST_POLL_MS : IDLE_POLL_MS;
+        state.pollTimer = setTimeout(() => syncRoom({ silent: true }), delay);
+      }
+
+      async function syncRoom({ silent = false, roomIdOverride = null } = {}) {
+        if (!state.connected || state.pollInFlight) return;
+        state.pollInFlight = true;
+        try {
+          const ref = {};
+          const targetId = roomIdOverride !== null ? roomIdOverride : state.roomId;
+          if (targetId) ref.roomId = targetId;
+          else if (state.projectPath) ref.projectPath = state.projectPath;
+          await callTool('kilonova_room_sync', { ...ref, advanceCursor: false, includeFullMessages: true });
+        } catch (err) {
+          if (!silent) showToast(`刷新失败：${err.message}`, 'error', 4000);
+        } finally {
+          state.pollInFlight = false;
+          schedulePoll();
+        }
+      }
+
+      document.addEventListener('visibilitychange', () => {
+        if (document.hidden) stopPoll();
+        else syncRoom({ silent: true });
+      });
+      window.addEventListener('focus', () => { if (!document.hidden) syncRoom({ silent: true }); });
+
+      // ======================================================================
+      // Populate Real CLI-Verified Model & Effort Selects (zero fabricated IDs)
+      // ======================================================================
+      function getAgentCatalog(agent) {
+        return state.modelCatalog?.[agent] || { status: 'unprobed', models: [], error: null };
+      }
+
+      function getModelOptions(field) {
+        const agent = field === 'agyModel' ? 'agy' : 'codex';
+        const entry = getAgentCatalog(agent);
+        const list = entry.models || [];
+        const defaultModel = list.find((m) => m.isDefault);
+        const defaultLabel = defaultModel ? `CLI 默认 (${defaultModel.label || defaultModel.id})` : 'CLI 默认模型';
+        const opts = [{ value: '', label: defaultLabel }];
+        for (const m of list) {
+          if (!m?.id) continue;
+          opts.push({ value: m.id, label: m.label && m.label !== m.id ? `${m.label}` : m.id });
+        }
+        return opts;
+      }
+
+      function getEffortOptions(field, room) {
+        const isAgy = field === 'agyEffort';
+        const agent = isAgy ? 'agy' : 'codex';
+        const list = getAgentCatalog(agent).models || [];
+        const activeModelId = isAgy ? room?.agyModel : room?.codexModel;
+        const found = list.find((m) => m.id === activeModelId) || list.find((m) => m.isDefault) || list[0];
+        if (found && Array.isArray(found.efforts) && found.efforts.length === 0) {
+          return { disabled: true, options: [{ value: '', label: '思考: 固定' }] };
+        }
+        const efforts = Array.isArray(found?.efforts) && found.efforts.length
+          ? found.efforts
+          : (isAgy ? ['low', 'medium', 'high', 'xhigh'] : ['low', 'medium', 'high', 'xhigh']);
+        const opts = [{ value: '', label: '思考: 默认' }];
+        for (const e of efforts) {
+          opts.push({ value: e, label: `思考: ${EFFORT_LABELS[e] || e}` });
+        }
+        return { disabled: false, options: opts };
+      }
+
+      function populateSelect(el, options, currentVal) {
+        const val = currentVal || '';
+        const list = options.slice();
+        if (val && !list.some((o) => o.value === val)) {
+          list.push({ value: val, label: `${val} (已保存)` });
+        }
+        const sig = list.map((o) => `${o.value}:${o.label}`).join('|');
+        if (el.dataset.optSig !== sig) {
+          el.dataset.optSig = sig;
+          el.innerHTML = list.map((o) => `<option value="${esc(o.value)}">${esc(o.label)}</option>`).join('');
+        }
+        if (el.value !== val) el.value = val;
+      }
+
+      // ======================================================================
+      // Render Everything
+      // ======================================================================
+      function getTimeline() {
+        const list = Array.isArray(state.messages) ? state.messages.slice() : [];
+        const active = state.activeMessage;
+        if (active && active.id) {
+          const idx = list.findIndex((m) => m.id === active.id);
+          const live = { ...active, _streaming: true };
+          if (idx >= 0) list[idx] = live;
+          else list.push(live);
+        }
+        return list;
+      }
+
+      function renderAll() {
+        renderRoomsAndControls();
+        renderStream();
+      }
+
+      function renderRoomsAndControls() {
+        const rooms = Array.isArray(state.rooms) ? state.rooms.slice() : [];
+        if (rooms.length === 0 && state.room) rooms.push(state.room);
+        const room = state.room;
+
+        // 1. Wide Sidebar Room List + Narrow Room Dropdown
+        dom.sbRoomCount.textContent = String(rooms.length);
+        const roomsSig = rooms.map((r) => `${r.id}:${r.name}:${r.projectPath}`).join('|') + '::' + (state.roomId || '');
+        if (dom.sbRoomList.dataset.sig !== roomsSig) {
+          dom.sbRoomList.dataset.sig = roomsSig;
+          dom.sbRoomList.innerHTML = rooms.length > 0
+            ? rooms.map((r) => `
+                <button type="button" class="room-item${r.id === state.roomId ? ' active' : ''}" data-select-room="${esc(r.id)}">
+                  <div class="room-item-main">
+                    <div class="room-item-name">${esc(r.name || r.id)}</div>
+                    <div class="room-item-path">${esc(shortPath(r.projectPath))}</div>
+                  </div>
+                </button>
+              `).join('')
+            : '<div style="font-size:12px;color:var(--text-muted);padding:6px">尚未创建房间</div>';
+
+          dom.roomSelect.innerHTML = rooms.length > 0
+            ? rooms.map((r) => `<option value="${esc(r.id)}"${r.id === state.roomId ? ' selected' : ''}>${esc(r.name || r.id)}</option>`).join('')
+            : '<option value="">尚未建房</option>';
+        }
+
+        // 2. Wide Room Header
+        dom.wideRoomTitle.textContent = room ? (room.name || room.id) : 'Kilonova 双星协同';
+        dom.wideRoomPath.textContent = room?.projectPath || state.projectPath || '点击左侧「+ 新建房间」开始';
+
+        // 3. Live Status & Busy Buttons
+        const busy = isBusy();
+        const activeAgent = state.liveStatus?.activeAgent || state.activeMessage?.sender || null;
+        dom.statusPill.className = 'status-pill';
+        if (activeAgent === 'agy') {
+          dom.statusPill.classList.add('busy-agy');
+          dom.statusText.textContent = 'AGY 处理中…';
+        } else if (activeAgent === 'codex') {
+          dom.statusPill.classList.add('busy-codex');
+          dom.statusText.textContent = 'Codex 执行中…';
+        } else if (state.liveStatus?.relayActive) {
+          dom.statusPill.classList.add('busy-agy');
+          dom.statusText.textContent = '双星接力中…';
+        } else if (busy) {
+          dom.statusPill.classList.add('busy-codex');
+          dom.statusText.textContent = '执行中…';
+        } else {
+          dom.statusText.textContent = '空闲';
+        }
+
+        dom.btnStop.classList.toggle('hidden', !busy);
+        dom.btnSend.classList.toggle('hidden', busy);
+        dom.btnSteer.classList.toggle('hidden', !busy);
+        dom.btnQueue.classList.toggle('hidden', !busy);
+        dom.btnToggleFoldAll.textContent = state.expandAll ? '全部折叠' : '全部展开';
+
+        // 4. Controls (Wide Sidebar + Narrow Quick Strip)
+        const hasRoom = Boolean(room);
+        dom.sbControlsSec.classList.toggle('hidden', !hasRoom);
+        dom.sbModelsSec.classList.toggle('hidden', !hasRoom);
+
+        if (state.clis) {
+          dom.sbDotAgy.className = `dot ${state.clis.agy?.found ? 'ok' : 'missing'}`;
+          dom.sbDotCodex.className = `dot ${state.clis.codex?.found ? 'ok' : 'missing'}`;
+        }
+
+        if (room) {
+          const role = room.roleMode || 'split';
+          const perm = room.permissionMode || 'sandbox-approve';
+          const lang = room.language === 'en' ? 'en' : 'zh';
+          const mirror = room.mirrorDesktopChat !== false;
+          const maxR = String(room.maxRelayTurns || 6);
+
+          document.querySelectorAll('[data-seg="roleMode"] button').forEach((b) => {
+            b.classList.toggle('active', b.dataset.val === role);
+          });
+          document.querySelectorAll('[data-seg="permissionMode"] button').forEach((b) => {
+            const act = b.dataset.val === perm;
+            b.classList.toggle('active', act);
+            b.classList.toggle('warn', act && b.dataset.val === 'full-auto');
+          });
+          document.querySelectorAll('[data-seg="language"] button').forEach((b) => {
+            b.classList.toggle('active', b.dataset.val === lang);
+          });
+          document.querySelectorAll('[data-seg="mirrorDesktopChat"] button').forEach((b) => {
+            b.classList.toggle('active', b.dataset.val === String(mirror));
+          });
+
+          for (const inp of [dom.sbRelay, dom.narrowRelay]) {
+            if (document.activeElement !== inp) inp.value = maxR;
+          }
+
+          dom.qRole.textContent = role === 'dual-write' ? '回合双写' : '规划+实现';
+          dom.qPerm.textContent = perm === 'full-auto' ? '⚡ 全放开' : '沙箱审批';
+          dom.qPerm.className = `q-pill${perm === 'full-auto' ? ' danger' : ''}`;
+          dom.qLang.textContent = lang === 'en' ? 'EN' : '中文';
+          dom.qMirror.textContent = mirror ? '单聊同步: 开' : '单聊同步: 关';
+          dom.qMirror.classList.toggle('active', mirror);
+
+          // Sync all model & effort dropdowns (both wide sidebar & narrow popover)
+          document.querySelectorAll('[data-model-select]').forEach((el) => {
+            const key = el.dataset.modelSelect;
+            populateSelect(el, getModelOptions(key), room[key]);
+          });
+          document.querySelectorAll('[data-effort-select]').forEach((el) => {
+            const key = el.dataset.effortSelect;
+            const res = getEffortOptions(key, room);
+            el.disabled = Boolean(res.disabled);
+            populateSelect(el, res.options, res.disabled ? '' : room[key]);
+          });
+          document.querySelectorAll('[data-model-hint]').forEach((el) => {
+            const entry = getAgentCatalog(el.dataset.modelHint);
+            if (entry.status !== 'ok' && entry.error) {
+              el.textContent = entry.error;
+              el.classList.remove('hidden');
+            } else if (entry.status === 'unprobed') {
+              el.textContent = '正在从本机 CLI 读取真实可用模型…';
+              el.classList.remove('hidden');
+            } else {
+              el.classList.add('hidden');
+            }
+          });
+
+          const modelParts = [];
+          if (room.codexModel) modelParts.push(room.codexModel);
+          if (room.codexEffort) modelParts.push(room.codexEffort);
+          dom.qModels.textContent = modelParts.length ? `⚙ ${modelParts.join(' · ')}` : '⚙ 模型与思考';
+        }
+
+        // Active leases in sidebar
+        const leases = state.leases || [];
+        dom.sbLeasesSec.classList.toggle('hidden', leases.length === 0);
+        if (leases.length > 0) {
+          dom.sbLeasesList.innerHTML = leases.map((l) => `
+            <div style="display:flex;align-items:center;justify-content:space-between;gap:6px;font-size:11px">
+              <span style="min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">
+                <strong>${esc(agentName(l.agent))}</strong>: <code>${esc((l.patterns || []).join(', '))}</code>
+              </span>
+              <button type="button" class="btn btn-sm" style="height:20px;padding:0 6px;font-size:10px" data-release-lease="${esc(l.id)}" data-lease-agent="${esc(l.agent)}">释放</button>
+            </div>
+          `).join('');
+        }
+
+        if ((state.pendingApprovals || []).length > 0) {
+          showToast(`有 ${state.pendingApprovals.length} 项操作等待你在对话流底部审批`, 'warn');
+        }
+      }
+
+      function renderStream(force = false) {
+        const items = getTimeline();
+        const approvals = state.pendingApprovals || [];
+
+        const sig = JSON.stringify({
+          r: state.roomId,
+          n: items.length,
+          ea: state.expandAll,
+          ex: Array.from(state.expandedMsgs).sort(),
+          co: Array.from(state.collapsedMsgs).sort(),
+          last: items.slice(-2).map((m) => [m.id, (m.text || '').length, (m.thought || '').length, (m.tools || []).length, m._streaming, m.aborted]),
+          ap: approvals.map((a) => a.approvalId),
+        });
+        if (!force && sig === state.lastStreamSig) return;
+        state.lastStreamSig = sig;
+
+        if (!state.room && items.length === 0) {
+          dom.streamInner.innerHTML = `
+            <div class="empty-state">
+              <div style="font-size:22px;color:var(--agy)">✦</div>
+              <h2>Kilonova 双星协同</h2>
+              <p>新建一个协作房间，即可在宽屏工作台或右侧栏实时查看 Antigravity 与 Codex 的分工、内部对话与汇报结论。</p>
+              <button type="button" class="btn btn-primary" data-open-create="1">+ 新建协作房间</button>
+            </div>
+          `;
+          return;
+        }
+
+        if (items.length === 0 && approvals.length === 0) {
+          dom.streamInner.innerHTML = `
+            <div class="empty-state">
+              <div style="font-size:20px;color:var(--agy)">✦</div>
+              <h2>${esc(state.room?.name || '协作房间')} 已就绪</h2>
+              <p>下方可直接向双星发任务；主对话委派给 Codex 的指令与结果也会同步呈现在这里。</p>
+            </div>
+          `;
+          return;
+        }
+
+        const html = [];
+        for (const m of items) {
+          if (m.kind === 'relay_handoff') {
+            const meta = m.meta || m;
+            const from = meta.from === 'codex' ? 'codex' : 'agy';
+            const to = meta.to === 'agy' ? 'agy' : 'codex';
+            const turn = meta.turn ?? m.relayTurn ?? 1;
+            const maxT = meta.maxTurns ?? state.room?.maxRelayTurns ?? 6;
+            html.push(`
+              <div class="sys-line">
+                <span class="sys-pill">
+                  <span class="c-${from}">${esc(agentName(from))}</span>
+                  <span>──▶</span>
+                  <span class="c-${to}">${esc(agentName(to))}</span>
+                  <span>· 第 ${esc(String(turn))}/${esc(String(maxT))} 轮接力</span>
+                </span>
+              </div>
+            `);
+            continue;
+          }
+
+          if (m.kind === 'system') {
+            const summary = (m.text || '').replace(/\s+/g, ' ').trim();
+            html.push(`
+              <div class="sys-line" title="${esc(summary)}">
+                <span class="sys-pill">${esc(summary.slice(0, 86))}${summary.length > 86 ? '…' : ''}</span>
+              </div>
+            `);
+            continue;
+          }
+
+          const sender = m.sender || 'system';
+          const streaming = Boolean(m._streaming || m.status === 'streaming');
+          const avatar = sender === 'agy' ? 'A' : sender === 'codex' ? 'C' : sender === 'human' ? '你' : '✦';
+          const meta = m.meta || {};
+          const aud = classifyAudience(m);
+          const longMsg = isLongMessage(m, aud.kind);
+          const collapsed = shouldCollapseMessage(m, aud.kind, streaming);
+          const charCount = (m.text || '').length;
+
+          // Clear audience badge + explicit direction
+          let audBadgeHtml = '';
+          let routeHtml = '';
+          if (aud.kind === 'user') {
+            audBadgeHtml = '<span class="aud-badge user">你的指令</span>';
+            const tLabel = aud.peer === 'auto' ? '自动协同' : aud.peer === 'all' ? '双方' : agentName(aud.peer);
+            routeHtml = `<span class="route-arrow">→ ${esc(tLabel)}</span>`;
+          } else if (aud.kind === 'internal') {
+            audBadgeHtml = '<span class="aud-badge internal">🤝 内部协作</span>';
+            routeHtml = aud.peer ? `<span class="route-arrow">──▶ ${esc(agentName(aud.peer))}</span>` : '';
+          } else {
+            audBadgeHtml = '<span class="aud-badge report">📢 向你汇报</span>';
+          }
+
+          const actBadge = meta.action ? actionLabel(meta.action) : '';
+          const mirrorBadge = meta.mirrored ? '<span class="chip">桌面单聊</span>' : '';
+          const scopedFiles = Array.isArray(meta.files) && meta.files.length > 0 ? meta.files : [];
+
+          // Thinking & Tool calls capsule
+          const tools = Array.isArray(m.tools) ? m.tools : [];
+          let stepsHtml = '';
+          if (m.thought || tools.length > 0) {
+            const dKey = `steps:${m.id}`;
+            const isOpen = state.openDetails.has(dKey) ? ' open' : '';
+            const runningTool = tools.find((t) => t.status === 'running');
+            const summaryParts = [];
+            if (m.thought) summaryParts.push('思考过程');
+            if (tools.length > 0) summaryParts.push(`${tools.length} 项工具调用`);
+            const liveHint = runningTool
+              ? `执行中：${runningTool.summary || runningTool.name}`
+              : (streaming && !m.text ? '思考中…' : summaryParts.join(' · '));
+
+            const innerParts = [];
+            if (m.thought) innerParts.push(`<div class="step-thought">${esc(m.thought)}</div>`);
+            for (const t of tools) {
+              const st = t.status || 'done';
+              const icon = st === 'running' ? '⋯' : st === 'error' ? '✕' : '✓';
+              innerParts.push(`<div class="step-tool"><span class="step-tool-state ${esc(st)}">${icon}</span><span>${esc(t.summary || t.name || 'tool')}</span></div>`);
+            }
+            stepsHtml = `
+              <details class="steps-box" data-dkey="${esc(dKey)}"${isOpen}>
+                <summary>
+                  <span class="steps-chev">▶</span>
+                  ${(runningTool || (streaming && !m.text)) ? '<span class="spinner"></span>' : ''}
+                  <span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(liveHint)}</span>
+                </summary>
+                <div class="steps-body">${innerParts.join('')}</div>
+              </details>
+            `;
+          }
+
+          const bodyHtml = m.text
+            ? `${renderMarkdown(m.text)}${streaming ? '<span class="cursor"></span>' : ''}`
+            : streaming
+              ? '<span style="color:var(--text-muted);font-size:12px">正在输出<span class="cursor"></span></span>'
+              : '';
+
+          html.push(`
+            <article class="msg aud-${esc(aud.kind)} sender-${esc(sender)} kind-${esc(m.kind || 'chat')}">
+              <div class="msg-head">
+                ${audBadgeHtml}
+                <span class="who">
+                  <span class="avatar">${avatar}</span>
+                  <span>${esc(agentName(sender))}</span>
+                </span>
+                ${routeHtml}
+                ${actBadge ? `<span class="chip chip-action">${esc(actBadge)}</span>` : ''}
+                ${mirrorBadge}
+                ${streaming ? '<span style="display:inline-flex;align-items:center;gap:4px;font-size:11px;font-weight:600;color:var(--agy)"><span class="spinner"></span>实时中</span>' : ''}
+                ${m.aborted ? '<span class="chip chip-aborted">已中断</span>' : ''}
+                <span class="msg-head-right">
+                  ${longMsg && !streaming ? `<button type="button" class="btn-fold-inline" data-toggle-msg="${esc(m.id)}">${collapsed ? '展开' : '收起'}</button>` : ''}
+                  <time class="msg-time">${esc(fmtTime(m.createdAt))}</time>
+                </span>
+              </div>
+              ${scopedFiles.length ? `<div class="files-strip">${scopedFiles.map((f) => `<button type="button" class="file-pill" data-open-file="${esc(f)}">${esc(f)}</button>`).join('')}</div>` : ''}
+              ${stepsHtml}
+              <div class="msg-body-wrap${collapsed ? ' collapsed' : ''}">
+                <div class="msg-body">${bodyHtml}</div>
+              </div>
+              ${longMsg && !streaming ? `
+                <button type="button" class="expand-bar" data-toggle-msg="${esc(m.id)}">
+                  ${collapsed ? `▼ 展开全文（约 ${charCount} 字）` : '▲ 收起长消息'}
+                </button>
+              ` : ''}
+            </article>
+          `);
+        }
+
+        for (const ap of approvals) {
+          html.push(`
+            <div class="approval-card">
+              <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;font-size:12.5px;font-weight:700;color:var(--warn)">
+                <span>⚠ ${esc(agentName(ap.agent))} 请求执行操作：${esc(ap.title || '需要审批')}</span>
+                <span style="font-family:var(--font-mono);font-size:11px;font-weight:400">${esc(fmtTime(ap.createdAt))}</span>
+              </div>
+              ${ap.command ? `<pre class="approval-code">${esc(ap.command)}</pre>` : ''}
+              <div class="approval-actions">
+                <button type="button" class="btn-allow" data-approve-id="${esc(ap.approvalId)}" data-decision="allow">✓ 允许</button>
+                <button type="button" class="btn-deny" data-approve-id="${esc(ap.approvalId)}" data-decision="deny">✕ 拒绝</button>
+              </div>
+            </div>
+          `);
+        }
+
+        dom.streamInner.innerHTML = html.join('');
+        if (state.autoScroll) dom.stream.scrollTop = dom.stream.scrollHeight;
+        else dom.btnJump.classList.remove('hidden');
+      }
+
+      // ======================================================================
+      // Room Config Updates
+      // ======================================================================
+      async function updateRoomPatch(patch) {
+        if (!state.roomId) return;
+        try {
+          await callTool('kilonova_room_control', { action: 'update', roomId: state.roomId, ...patch });
+        } catch (err) {
+          showToast(`更新配置失败：${err.message}`, 'error', 4000);
+        }
+      }
+
+      // ======================================================================
+      // Events
+      // ======================================================================
+      function toggleCreateDrawer(show) {
+        const next = show !== undefined ? show : dom.drawerCreate.classList.contains('hidden');
+        dom.drawerCreate.classList.toggle('hidden', !next);
+        if (next) {
+          dom.drawerNarrowModels.classList.add('hidden');
+          if (!dom.createPath.value.trim() && state.projectPath) dom.createPath.value = state.projectPath;
+          setTimeout(() => dom.createName.focus(), 20);
+        }
+      }
+
+      dom.btnCreateCancel.addEventListener('click', () => toggleCreateDrawer(false));
+
+      dom.drawerCreate.addEventListener('submit', async (ev) => {
+        ev.preventDefault();
+        const projectPath = dom.createPath.value.trim();
+        const name = dom.createName.value.trim();
+        if (!projectPath) { showToast('请填写项目文件夹绝对路径', 'warn', 3500); return; }
+        dom.btnCreateSubmit.disabled = true;
+        try {
+          const args = { action: 'create', projectPath };
+          if (name) args.name = name;
+          await callTool('kilonova_room_control', args);
+          dom.createName.value = '';
+          toggleCreateDrawer(false);
+          showToast('已创建并切换到新房间', 'info', 2500);
+        } catch (err) {
+          showToast(`创建失败：${err.message}`, 'error', 4500);
+        } finally {
+          dom.btnCreateSubmit.disabled = false;
+        }
+      });
+
+      dom.roomSelect.addEventListener('change', () => {
+        if (dom.roomSelect.value) syncRoom({ roomIdOverride: dom.roomSelect.value });
+      });
+
+      dom.btnRefresh.addEventListener('click', () => syncRoom({ silent: false }));
+
+      dom.btnRestart.addEventListener('click', async () => {
+        if (dom.btnRestart.disabled) return;
+        dom.btnRestart.disabled = true;
+        const origText = dom.btnRestart.textContent;
+        dom.btnRestart.textContent = '⟳ 重启中…';
+        showToast('正在重载 Kilonova 并重新检测 agy / codex 模型列表…', 'info');
+        try {
+          const args = { action: 'restart' };
+          if (state.roomId) args.roomId = state.roomId;
+          else if (state.projectPath) args.projectPath = state.projectPath;
+          const payload = await callTool('kilonova_room_control', args);
+          showToast(payload?.notice || 'Kilonova 已重载完成', 'info', 4000);
+        } catch (err) {
+          showToast(`重启失败：${err.message}`, 'error', 5000);
+        } finally {
+          dom.btnRestart.disabled = false;
+          dom.btnRestart.textContent = origText;
+        }
+      });
+
+      function toggleRenameDrawer(show) {
+        if (!state.roomId) return;
+        const next = show !== undefined ? show : dom.drawerRename.classList.contains('hidden');
+        dom.drawerRename.classList.toggle('hidden', !next);
+        if (next) {
+          dom.drawerCreate.classList.add('hidden');
+          dom.drawerNarrowModels.classList.add('hidden');
+          dom.renameInput.value = state.room?.name || '';
+          setTimeout(() => { dom.renameInput.focus(); dom.renameInput.select(); }, 20);
+        }
+      }
+      dom.btnRenameRoom.addEventListener('click', () => toggleRenameDrawer());
+      dom.qRename.addEventListener('click', () => toggleRenameDrawer());
+      dom.btnRenameCancel.addEventListener('click', () => toggleRenameDrawer(false));
+      dom.drawerRename.addEventListener('submit', async (ev) => {
+        ev.preventDefault();
+        const nextName = dom.renameInput.value.trim();
+        if (!nextName || !state.roomId) return;
+        dom.btnRenameSubmit.disabled = true;
+        try {
+          await updateRoomPatch({ name: nextName });
+          toggleRenameDrawer(false);
+          showToast(`已将房间与 AGY / Codex 对话重命名为「${nextName}」`, 'info', 3000);
+        } finally {
+          dom.btnRenameSubmit.disabled = false;
+        }
+      });
+
+      dom.btnToggleFoldAll.addEventListener('click', () => {
+        state.expandAll = !state.expandAll;
+        state.expandedMsgs.clear();
+        state.collapsedMsgs.clear();
+        dom.btnToggleFoldAll.textContent = state.expandAll ? '全部折叠' : '全部展开';
+        renderStream(true);
+      });
+
+      dom.btnStop.addEventListener('click', async () => {
+        if (!state.roomId) return;
+        dom.btnStop.disabled = true;
+        try {
+          await callTool('kilonova_room_control', { action: 'interrupt', roomId: state.roomId });
+          showToast('已发送停止指令', 'info', 2500);
+        } catch (err) {
+          showToast(`停止失败：${err.message}`, 'error', 4000);
+        } finally {
+          dom.btnStop.disabled = false;
+        }
+      });
+
+      // Narrow quick controls
+      dom.qRole.addEventListener('click', () => {
+        const next = state.room?.roleMode === 'dual-write' ? 'split' : 'dual-write';
+        updateRoomPatch({ roleMode: next });
+      });
+      dom.qPerm.addEventListener('click', () => {
+        const next = state.room?.permissionMode === 'full-auto' ? 'sandbox-approve' : 'full-auto';
+        updateRoomPatch({ permissionMode: next });
+      });
+      dom.qLang.addEventListener('click', () => {
+        const next = state.room?.language === 'en' ? 'zh' : 'en';
+        updateRoomPatch({ language: next });
+      });
+      dom.qMirror.addEventListener('click', () => {
+        const next = state.room?.mirrorDesktopChat === false;
+        updateRoomPatch({ mirrorDesktopChat: next });
+      });
+      dom.qModels.addEventListener('click', () => {
+        dom.drawerCreate.classList.add('hidden');
+        dom.drawerNarrowModels.classList.toggle('hidden');
+      });
+      dom.btnCloseNarrowModels.addEventListener('click', () => dom.drawerNarrowModels.classList.add('hidden'));
+
+      // Relay numeric inputs (default 6, editable 1-30)
+      function commitRelayInput(inp) {
+        const raw = Number(inp.value);
+        const clamped = Number.isFinite(raw) ? Math.max(1, Math.min(30, Math.round(raw))) : 6;
+        inp.value = String(clamped);
+        if (clamped !== (state.room?.maxRelayTurns || 6)) {
+          updateRoomPatch({ maxRelayTurns: clamped });
+        }
+      }
+      for (const inp of [dom.sbRelay, dom.narrowRelay]) {
+        inp.addEventListener('change', () => commitRelayInput(inp));
+        inp.addEventListener('keydown', (ev) => {
+          if (ev.key === 'Enter') { ev.preventDefault(); commitRelayInput(inp); inp.blur(); }
+        });
+      }
+
+      // Model & Effort selects (real CLI-verified values only)
+      dom.shell.addEventListener('change', (ev) => {
+        const mSel = ev.target.closest('[data-model-select]');
+        if (mSel) {
+          updateRoomPatch({ [mSel.dataset.modelSelect]: mSel.value });
+          return;
+        }
+        const eSel = ev.target.closest('[data-effort-select]');
+        if (eSel) {
+          updateRoomPatch({ [eSel.dataset.effortSelect]: eSel.value });
+        }
+      });
+
+      // Composer
+      dom.routePills.addEventListener('click', (ev) => {
+        const pill = ev.target.closest('[data-target]');
+        if (!pill) return;
+        state.target = pill.dataset.target;
+        dom.routePills.querySelectorAll('.route-pill').forEach((p) => p.classList.toggle('active', p.dataset.target === state.target));
+      });
+
+      function autoGrow() {
+        const ta = dom.composerInput;
+        ta.style.height = 'auto';
+        ta.style.height = `${Math.min(130, Math.max(36, ta.scrollHeight))}px`;
+      }
+      dom.composerInput.addEventListener('input', autoGrow);
+
+      async function sendGoal(mode) {
+        const goal = dom.composerInput.value.trim();
+        if (!goal || state.submitting) return;
+        if (!state.roomId && !state.projectPath) {
+          toggleCreateDrawer(true);
+          showToast('请先创建一个项目协作房间', 'warn', 3000);
+          return;
+        }
+        state.submitting = true;
+        dom.composerInput.value = '';
+        autoGrow();
+        state.autoScroll = true;
+        try {
+          const args = { goal, target: state.target, mode: mode || 'queue' };
+          if (state.roomId) args.roomId = state.roomId;
+          else if (state.projectPath) args.projectPath = state.projectPath;
+          await callTool('kilonova_collaborate', args);
+          schedulePoll();
+        } catch (err) {
+          dom.composerInput.value = goal;
+          autoGrow();
+          showToast(`发送失败：${err.message}`, 'error', 4500);
+        } finally {
+          state.submitting = false;
+        }
+      }
+
+      dom.btnSend.addEventListener('click', () => sendGoal('queue'));
+      dom.btnSteer.addEventListener('click', () => sendGoal('interrupt'));
+      dom.btnQueue.addEventListener('click', () => sendGoal('queue'));
+      dom.composerInput.addEventListener('keydown', (ev) => {
+        if (ev.key === 'Enter' && !ev.shiftKey && !ev.isComposing) { ev.preventDefault(); sendGoal('queue'); }
+      });
+
+      dom.stream.addEventListener('scroll', () => {
+        const el = dom.stream;
+        state.autoScroll = el.scrollHeight - el.scrollTop - el.clientHeight < 80;
+        if (state.autoScroll) dom.btnJump.classList.add('hidden');
+      });
+      dom.btnJump.addEventListener('click', () => {
+        state.autoScroll = true;
+        dom.btnJump.classList.add('hidden');
+        dom.stream.scrollTo({ top: dom.stream.scrollHeight, behavior: 'smooth' });
+      });
+
+      dom.shell.addEventListener('toggle', (ev) => {
+        const d = ev.target;
+        if (d?.tagName === 'DETAILS' && d.dataset.dkey) {
+          if (d.open) state.openDetails.add(d.dataset.dkey);
+          else state.openDetails.delete(d.dataset.dkey);
+        }
+      }, true);
+
+      // Delegated clicks
+      dom.shell.addEventListener('click', async (ev) => {
+        if (ev.target.closest('[data-open-create]')) { toggleCreateDrawer(); return; }
+
+        const roomBtn = ev.target.closest('[data-select-room]');
+        if (roomBtn) {
+          const id = roomBtn.dataset.selectRoom;
+          if (id && id !== state.roomId) syncRoom({ roomIdOverride: id });
+          return;
+        }
+
+        const segBtn = ev.target.closest('[data-seg] button');
+        if (segBtn) {
+          const key = segBtn.closest('[data-seg]').dataset.seg;
+          const rawVal = segBtn.dataset.val;
+          const val = key === 'mirrorDesktopChat' ? rawVal === 'true' : rawVal;
+          updateRoomPatch({ [key]: val });
+          return;
+        }
+
+        const foldBtn = ev.target.closest('[data-toggle-msg]');
+        if (foldBtn) {
+          const mid = foldBtn.dataset.toggleMsg;
+          const m = getTimeline().find((x) => x.id === mid);
+          if (m) {
+            const aud = classifyAudience(m);
+            const currentlyCollapsed = shouldCollapseMessage(m, aud.kind, false);
+            if (currentlyCollapsed) {
+              state.expandedMsgs.add(mid);
+              state.collapsedMsgs.delete(mid);
+            } else {
+              state.collapsedMsgs.add(mid);
+              state.expandedMsgs.delete(mid);
+            }
+            renderStream(true);
+          }
+          return;
+        }
+
+        const delBtn = ev.target.closest('[data-delete-room]');
+        if (delBtn && state.roomId) {
+          if (!state.deleteArmed) {
+            state.deleteArmed = true;
+            delBtn.textContent = '再点一次确认删除';
+            state.deleteTimer = setTimeout(() => {
+              state.deleteArmed = false;
+              document.querySelectorAll('[data-delete-room]').forEach((b) => { b.textContent = '删除当前房间'; });
+            }, 3500);
+            return;
+          }
+          clearTimeout(state.deleteTimer);
+          state.deleteArmed = false;
+          document.querySelectorAll('[data-delete-room]').forEach((b) => { b.textContent = '删除当前房间'; });
+          try {
+            await callTool('kilonova_room_control', { action: 'delete', roomId: state.roomId });
+            dom.drawerNarrowModels.classList.add('hidden');
+            showToast('房间已删除', 'info', 2500);
+          } catch (err) {
+            showToast(`删除失败：${err.message}`, 'error', 4000);
+          }
+          return;
+        }
+
+        const copyBtn = ev.target.closest('[data-copy-code]');
+        if (copyBtn) {
+          const codeEl = copyBtn.closest('.md-code-block')?.querySelector('code');
+          if (codeEl && await copyText(codeEl.textContent || '')) {
+            copyBtn.textContent = '已复制 ✓';
+            setTimeout(() => { copyBtn.textContent = '复制'; }, 1200);
+          }
+          return;
+        }
+
+        const approveBtn = ev.target.closest('[data-approve-id]');
+        if (approveBtn) {
+          const wrap = approveBtn.closest('.approval-actions');
+          wrap?.querySelectorAll('button').forEach((b) => { b.disabled = true; });
+          try {
+            await callTool('kilonova_room_control', {
+              action: 'approve',
+              roomId: state.roomId,
+              approvalId: approveBtn.dataset.approveId,
+              decision: approveBtn.dataset.decision,
+            });
+          } catch (err) {
+            wrap?.querySelectorAll('button').forEach((b) => { b.disabled = false; });
+            showToast(`审批失败：${err.message}`, 'error', 4000);
+          }
+          return;
+        }
+
+        const releaseBtn = ev.target.closest('[data-release-lease]');
+        if (releaseBtn) {
+          releaseBtn.disabled = true;
+          try {
+            await callTool('kilonova_lease_files', {
+              roomId: state.roomId,
+              action: 'release',
+              agent: releaseBtn.dataset.leaseAgent || 'agy',
+              leaseId: releaseBtn.dataset.releaseLease,
+            });
+          } catch (err) {
+            releaseBtn.disabled = false;
+            showToast(`释放租约失败：${err.message}`, 'error', 4000);
+          }
+          return;
+        }
+
+        const fileBtn = ev.target.closest('[data-open-file]');
+        if (fileBtn) openFile(fileBtn.dataset.openFile);
+      });
+
+      if (typeof ResizeObserver === 'function') {
+        new ResizeObserver(() => {
+          const h = Math.min(800, Math.max(460, Math.ceil(dom.shell.scrollHeight)));
+          sendNotification('ui/notifications/size-changed', {
+            width: Math.ceil(dom.shell.scrollWidth),
+            height: h,
+          });
+        }).observe(dom.shell);
+      }
+
+      renderAll();
+      connectToHost();
+    })();
+  </script>
+</body>
+</html>
