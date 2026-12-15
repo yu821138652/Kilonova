@@ -865,6 +865,26 @@ export function createMcpServer({
     return await hubInitPromise;
   }
 
+  async function inlineKilonovaFilmAssets(html, htmlPath) {
+    const assetDir = path.dirname(htmlPath);
+    const readAsset = async (name) => {
+      try {
+        return await fs.readFile(path.join(assetDir, name), 'utf8');
+      } catch {
+        return '';
+      }
+    };
+    const css = await readAsset('film.css');
+    const engine = await readAsset('film-engine.js');
+    const ui = await readAsset('film-ui.js');
+    let result = html.replace(/<link\b[^>]*data-kilonova-film=["']css["'][^>]*>/gi, css ? `<style data-kilonova-film-inline="css">${css}</style>` : '');
+    result = result.replace(/<script\b[^>]*data-kilonova-film=["']js["'][^>]*>\s*<\/script>/gi, (tag) => {
+      const source = /film-engine\.js/i.test(tag) ? engine : ui;
+      return source ? `<script data-kilonova-film-inline="js">${source}</script>` : '';
+    });
+    return result;
+  }
+
   async function readMcpAppHtml() {
     const candidatePath =
       mcpAppHtmlPath ||
@@ -873,7 +893,7 @@ export function createMcpServer({
     try {
       const html = await fs.readFile(candidatePath, 'utf8');
       if (html && html.trim()) {
-        return html;
+        return inlineKilonovaFilmAssets(html, candidatePath);
       }
     } catch {
       // Fall back to minimal embedded HTML if public/mcp-app.html is absent.

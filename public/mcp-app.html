@@ -4,6 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Kilonova</title>
+  <link rel="stylesheet" href="/film.css" data-kilonova-film="css" />
   <style>
     :root {
       color-scheme: dark;
@@ -1167,6 +1168,7 @@
             </span>
             <button type="button" class="btn btn-danger btn-sm hidden" id="btn-stop">停止</button>
             <button type="button" class="btn btn-ghost btn-sm" id="btn-toggle-fold-all" title="一键展开或折叠所有长消息">全部展开</button>
+            <button type="button" class="btn btn-ghost btn-sm" id="btn-open-film" title="打开双星协同动画">✧ 双星</button>
             <button type="button" class="btn btn-ghost btn-sm" id="btn-restart" title="重载 Kilonova 运行时、重新检测 agy/codex 登录态与真实模型列表">⟳ 重启</button>
             <button type="button" class="btn btn-ghost btn-sm" id="btn-refresh" title="立即刷新对话状态">↻ 刷新</button>
           </div>
@@ -1282,6 +1284,22 @@
     </div>
   </div>
 
+  <div class="film-overlay" id="film-overlay" hidden>
+    <div class="film-overlay-card" role="dialog" aria-modal="true" aria-label="Kilonova 双星协同动画">
+      <button class="film-close" type="button" data-film-close aria-label="关闭动画">×</button>
+      <div class="film-stage" data-film-host>
+        <canvas class="film-canvas" aria-label="Kilonova 双星协同动画"></canvas>
+        <section class="film-ui">
+          <div>
+            <p class="film-kicker">KILONOVA · DUAL-STAR FORGE</p>
+            <h1 class="film-title">Two minds.<br />One orbit.</h1>
+          </div>
+        </section>
+      </div>
+    </div>
+  </div>
+  <script src="/film-engine.js" data-kilonova-film="js"></script>
+  <script src="/film-ui.js" data-kilonova-film="js"></script>
   <script>
     (function () {
       'use strict';
@@ -1355,9 +1373,11 @@
         statusText: document.getElementById('status-text'),
         btnStop: document.getElementById('btn-stop'),
         btnToggleFoldAll: document.getElementById('btn-toggle-fold-all'),
+        btnOpenFilm: document.getElementById('btn-open-film'),
         btnRestart: document.getElementById('btn-restart'),
         btnRefresh: document.getElementById('btn-refresh'),
         btnRenameRoom: document.getElementById('btn-rename-room'),
+        filmOverlay: document.getElementById('film-overlay'),
 
         qRole: document.getElementById('q-role'),
         qPerm: document.getElementById('q-perm'),
@@ -2325,8 +2345,29 @@
 
       dom.btnRefresh.addEventListener('click', () => syncRoom({ silent: false }));
 
+      let filmOverlayHandle = null;
+      let filmAutoCloseTimer = null;
+      function openFilmOverlay(autoCloseMs = 0) {
+        window.clearTimeout(filmAutoCloseTimer);
+        filmAutoCloseTimer = null;
+        filmOverlayHandle?.close();
+        const handle = window.KilonovaFilmUI?.openOverlay(dom.filmOverlay);
+        filmOverlayHandle = handle;
+        if (handle && autoCloseMs > 0) {
+          filmAutoCloseTimer = window.setTimeout(() => {
+            if (filmOverlayHandle !== handle) return;
+            handle.close();
+            filmOverlayHandle = null;
+            filmAutoCloseTimer = null;
+          }, autoCloseMs);
+        }
+      }
+
+      dom.btnOpenFilm.addEventListener('click', () => openFilmOverlay());
+
       dom.btnRestart.addEventListener('click', async () => {
         if (dom.btnRestart.disabled) return;
+        openFilmOverlay(3200);
         dom.btnRestart.disabled = true;
         const origText = dom.btnRestart.textContent;
         dom.btnRestart.textContent = '⟳ 重启中…';

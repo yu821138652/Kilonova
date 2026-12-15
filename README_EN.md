@@ -54,6 +54,7 @@ Frontier model families bring complementary strengths. Kilonova encodes this div
 ## Core Capabilities (v1.0)
 
 ### 1. In-Antigravity Swarm-Grade Autonomous Collaboration Console (`ui://kilonova/room-pane`)
+- **Dual-star animation** — Select **`✧ 双星`** at the top of the MCP panel to watch a nine-second loop of two stars spiraling together, merging, and forming again. WebGL2 renders the scene in HDR in real time. Move the pointer or drag to change the view, then click or tap to send out a ripple.
 - **Zero-Browser Native Experience**: Self-contained, zero-network SEP-1865 MCP App (`public/mcp-app.html`, `mimeType: "text/html;profile=mcp-app"`, strict `default-src 'none'; connect-src 'none'` CSP) registered on both Antigravity's top-left **`Kilonova`** (`global`) entrypoint and right **`Kilonova Room`** (`aux_pane`) side pane—adapting cleanly to host light/dark themes and both wide (`1280px+`) and narrow (`440px`) viewports.
 - **One Goal → Autonomous Multi-Round Collaboration**: Use the top Mission Control bar to create/switch rooms (`+ New`), toggle `split` ⇄ `dual-write`, toggle `sandbox-approve` ⇄ room-scoped **`⚡ Full Auto`**, pick max relay turns (`4`/`6`/`8`/`12`), or hit **`⏹ Interrupt`**. With **`✦ Auto Collaboration`** selected by default in the bottom composer, type one project goal and launch—Antigravity inspects the codebase, writes a bounded Spec, passes the baton to `@codex`, and reviews Codex's real diff/tests until complete.
 - **Full Live Observability & Control**: 3-tab layout putting **`💬 Dual-Star Dialogue`** front and center alongside **`⚡ Background Jobs`** and **`🔒 Ledger & Leases`**:
@@ -79,6 +80,7 @@ Frontier model families bring complementary strengths. Kilonova encodes this div
   Completed jobs automatically persist outputs and handoffs into the room ledger and message log, visible across both native clients and the Web UI, and running jobs can be stopped anytime via `kilonova_job_cancel`.
 
 ### 4. Optional Standalone Deep-Space Web Chatroom & Observability Board
+- **Standalone animation** — Select **`✧ 双星协同动画`** in the Web sidebar to open `/film.html`. Press Space to pause or 1–4 to jump to an act. See the [guide to still frames and exports](docs/animation.md).
 - **Per-Project Rooms**: Default `split` mode + 1-click turn-based `dual-write`.
 - **Explicit `@` Routing & Auto-Relay**: Route to `@agy` / `@antigravity`, `@codex`, or `@all`; peer mentions outside code blocks auto-relay with an animated Kilonova dual-star handoff divider up to `maxRelayTurns` (default `6`, range `1–30`).
 - **Live Interrupt & Targeted Human Interjection**: Abort active turns anytime, or interject via **Interrupt & Interject (`interrupt`)** or **Queue Next (`queue`)**.
