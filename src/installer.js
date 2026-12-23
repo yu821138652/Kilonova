@@ -280,8 +280,46 @@ export function removeCodexHooks(existingObj) {
 
 async function createBackupFile(filePath) {
   const backupPath = `${filePath}.bak`;
+  // Never overwrite the user's original pre-Kilonova backup on subsequent updates or uninstalls.
+  if (await pathExists(backupPath)) {
+    return { backupPath, created: false };
+  }
   await fs.copyFile(filePath, backupPath);
-  return backupPath;
+  return { backupPath, created: true };
+}
+
+async function applyTransactionalWrites(writes, backups) {
+  const applied = [];
+  try {
+    for (const op of writes) {
+      if (op.type === 'write') {
+        await fs.mkdir(path.dirname(op.path), { recursive: true });
+        if (op.backup && op.previousContent !== null) {
+          const bk = await createBackupFile(op.path);
+          if (bk.created) backups.push(bk.backupPath);
+        }
+        await fs.writeFile(op.path, op.content, 'utf8');
+        applied.push({ path: op.path, previousContent: op.previousContent });
+      } else if (op.type === 'removeDir') {
+        await fs.rm(op.path, { recursive: true, force: true });
+      }
+    }
+  } catch (err) {
+    // Roll back already-written files in reverse order on partial failure
+    for (let i = applied.length - 1; i >= 0; i -= 1) {
+      const item = applied[i];
+      try {
+        if (item.previousContent === null) {
+          await fs.rm(item.path, { force: true });
+        } else {
+          await fs.writeFile(item.path, item.previousContent, 'utf8');
+        }
+      } catch {
+        // Best-effort rollback
+      }
+    }
+    throw err;
+  }
 }
 
 async function planAntigravityInstall({ kilonovaRoot, antigravityConfigDir, binPathPosix, dryRun, uninstall }) {
@@ -360,21 +398,38 @@ async function planCodexInstall({ kilonovaRoot, codexHome, binPathPosix, dryRun,
   const skillDestPath = path.join(skillDir, 'SKILL.md');
 
   if (uninstall) {
-    // 1. config.toml
+    // Preflight: read and validate ALL files before mutating anything on disk
     const existingToml = await readTextIfExists(configTomlPath);
     const removedToml = removeCodexToml(existingToml);
-    if (removedToml.changed) {
-      let backupPath = null;
-      if (!dryRun) {
-        backupPath = await createBackupFile(configTomlPath);
-        backups.push(backupPath);
-        await fs.writeFile(configTomlPath, removedToml.content, 'utf8');
+
+    const existingHooksRaw = await readTextIfExists(hooksJsonPath);
+    let removedHooks = { changed: false, content: null };
+    if (existingHooksRaw !== null) {
+      let parsed;
+      try {
+        parsed = JSON.parse(existingHooksRaw);
+      } catch (err) {
+        throw new Error(`Cannot parse existing Codex hooks.json at ${hooksJsonPath}: ${err.message}`);
       }
+      removedHooks = removeCodexHooks(parsed);
+    }
+
+    const skillExists = await pathExists(skillDir);
+    const writes = [];
+
+    if (removedToml.changed) {
+      writes.push({
+        type: 'write',
+        path: configTomlPath,
+        content: removedToml.content,
+        previousContent: existingToml,
+        backup: true,
+      });
       actions.push({
         target: 'codex',
         action: 'update',
         path: configTomlPath,
-        backupPath: backupPath || `${configTomlPath}.bak`,
+        backupPath: `${configTomlPath}.bak`,
         detail: 'Remove [mcp_servers.kilonova] section while preserving other Codex config.',
       });
     } else {
@@ -386,28 +441,20 @@ async function planCodexInstall({ kilonovaRoot, codexHome, binPathPosix, dryRun,
       });
     }
 
-    // 2. hooks.json
-    const existingHooksRaw = await readTextIfExists(hooksJsonPath);
     if (existingHooksRaw !== null) {
-      let parsed;
-      try {
-        parsed = JSON.parse(existingHooksRaw);
-      } catch (err) {
-        throw new Error(`Cannot parse existing Codex hooks.json at ${hooksJsonPath}: ${err.message}`);
-      }
-      const removedHooks = removeCodexHooks(parsed);
       if (removedHooks.changed) {
-        let backupPath = null;
-        if (!dryRun) {
-          backupPath = await createBackupFile(hooksJsonPath);
-          backups.push(backupPath);
-          await fs.writeFile(hooksJsonPath, removedHooks.content, 'utf8');
-        }
+        writes.push({
+          type: 'write',
+          path: hooksJsonPath,
+          content: removedHooks.content,
+          previousContent: existingHooksRaw,
+          backup: true,
+        });
         actions.push({
           target: 'codex',
           action: 'update',
           path: hooksJsonPath,
-          backupPath: backupPath || `${hooksJsonPath}.bak`,
+          backupPath: `${hooksJsonPath}.bak`,
           detail: 'Remove Kilonova entries from Codex hooks.json while preserving other hooks.',
         });
       } else {
@@ -427,11 +474,8 @@ async function planCodexInstall({ kilonovaRoot, codexHome, binPathPosix, dryRun,
       });
     }
 
-    // 3. skills/kilonova
-    if (await pathExists(skillDir)) {
-      if (!dryRun) {
-        await fs.rm(skillDir, { recursive: true, force: true });
-      }
+    if (skillExists) {
+      writes.push({ type: 'removeDir', path: skillDir });
       actions.push({
         target: 'codex',
         action: 'delete',
@@ -447,32 +491,17 @@ async function planCodexInstall({ kilonovaRoot, codexHome, binPathPosix, dryRun,
       });
     }
 
+    if (!dryRun && writes.length > 0) {
+      await applyTransactionalWrites(writes, backups);
+    }
+
     return { actions, backups };
   }
 
-  // Install / merge mode
-  // 1. config.toml
+  // Install / merge mode — preflight validate ALL inputs before writing any file
   const existingToml = await readTextIfExists(configTomlPath);
   const mergedToml = mergeCodexToml(existingToml, binPathPosix);
-  let tomlBackup = null;
-  if (!dryRun && mergedToml.changed) {
-    await fs.mkdir(codexHome, { recursive: true });
-    if (existingToml !== null) {
-      tomlBackup = await createBackupFile(configTomlPath);
-      backups.push(tomlBackup);
-    }
-    await fs.writeFile(configTomlPath, mergedToml.content, 'utf8');
-  }
-  actions.push({
-    target: 'codex',
-    action: mergedToml.action,
-    path: configTomlPath,
-    backupPath: existingToml !== null && mergedToml.changed ? (tomlBackup || `${configTomlPath}.bak`) : undefined,
-    detail: 'Merge [mcp_servers.kilonova] without touching unrelated MCP servers or settings.',
-    preview: mergedToml.diffPreview,
-  });
 
-  // 2. hooks.json
   const existingHooksRaw = await readTextIfExists(hooksJsonPath);
   let existingHooksObj = null;
   if (existingHooksRaw !== null && existingHooksRaw.trim()) {
@@ -483,33 +512,63 @@ async function planCodexInstall({ kilonovaRoot, codexHome, binPathPosix, dryRun,
     }
   }
   const mergedHooks = mergeCodexHooks(existingHooksObj, binPathPosix);
-  let hooksBackup = null;
-  if (!dryRun && mergedHooks.changed) {
-    await fs.mkdir(codexHome, { recursive: true });
-    if (existingHooksRaw !== null) {
-      hooksBackup = await createBackupFile(hooksJsonPath);
-      backups.push(hooksBackup);
-    }
-    await fs.writeFile(hooksJsonPath, mergedHooks.content, 'utf8');
-  }
-  actions.push({
-    target: 'codex',
-    action: mergedHooks.action,
-    path: hooksJsonPath,
-    backupPath: existingHooksRaw !== null && mergedHooks.changed ? (hooksBackup || `${hooksJsonPath}.bak`) : undefined,
-    detail: 'Merge SessionStart & UserPromptSubmit hooks while preserving existing hooks.',
-    preview: mergedHooks.content.trim(),
-  });
 
-  // 3. skills/kilonova/SKILL.md
   const skillSrcPath = path.join(sourceDir, 'skills', 'kilonova', 'SKILL.md');
   const skillContent = await fs.readFile(skillSrcPath, 'utf8');
   const existingSkill = await readTextIfExists(skillDestPath);
   const skillAction = existingSkill === null ? 'create' : (existingSkill === skillContent ? 'noop' : 'update');
-  if (!dryRun && skillAction !== 'noop') {
-    await fs.mkdir(skillDir, { recursive: true });
-    await fs.writeFile(skillDestPath, skillContent, 'utf8');
+
+  const writes = [];
+  if (mergedToml.changed) {
+    writes.push({
+      type: 'write',
+      path: configTomlPath,
+      content: mergedToml.content,
+      previousContent: existingToml,
+      backup: true,
+    });
   }
+  if (mergedHooks.changed) {
+    writes.push({
+      type: 'write',
+      path: hooksJsonPath,
+      content: mergedHooks.content,
+      previousContent: existingHooksRaw,
+      backup: true,
+    });
+  }
+  if (skillAction !== 'noop') {
+    writes.push({
+      type: 'write',
+      path: skillDestPath,
+      content: skillContent,
+      previousContent: existingSkill,
+      backup: false,
+    });
+  }
+
+  if (!dryRun && writes.length > 0) {
+    await applyTransactionalWrites(writes, backups);
+  }
+
+  actions.push({
+    target: 'codex',
+    action: mergedToml.action,
+    path: configTomlPath,
+    backupPath: existingToml !== null && mergedToml.changed ? `${configTomlPath}.bak` : undefined,
+    detail: 'Merge [mcp_servers.kilonova] without touching unrelated MCP servers or settings.',
+    preview: mergedToml.diffPreview,
+  });
+
+  actions.push({
+    target: 'codex',
+    action: mergedHooks.action,
+    path: hooksJsonPath,
+    backupPath: existingHooksRaw !== null && mergedHooks.changed ? `${hooksJsonPath}.bak` : undefined,
+    detail: 'Merge SessionStart, UserPromptSubmit & Stop hooks while preserving existing hooks.',
+    preview: mergedHooks.content.trim(),
+  });
+
   actions.push({
     target: 'codex',
     action: skillAction,
@@ -590,7 +649,7 @@ export async function runInstall(options = {}) {
     options.antigravityConfigDir || path.join(homeDir, '.gemini', 'config'),
   );
   const codexHome = path.resolve(
-    options.codexHome || process.env.CODEX_HOME || path.join(homeDir, '.codex'),
+    options.codexHome || (options.homeDir ? path.join(homeDir, '.codex') : (process.env.CODEX_HOME || path.join(homeDir, '.codex'))),
   );
 
   const actions = [];

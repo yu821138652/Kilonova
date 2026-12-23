@@ -16,6 +16,12 @@ executing Antigravity's specs, take over as the **primary host** delegating
 planning/reviews to Antigravity, or kick off a full **autonomous multi-round
 dual-star collaboration loop**.
 
+## Session Binding & Multi-Room Discipline
+
+- When binding or creating a room (`kilonova_room_bind` or `kilonova_room_control(action="create")`), pass your current Codex `session_id` / thread ID as `codexSessionId` if known.
+- Always pass the explicit `roomId` returned by `kilonova_room_bind` (or injected by Kilonova hooks) on all subsequent MCP calls so multi-room repositories never cross-talk.
+- Use `kilonova_room_control({ action: "bind_session", roomId, client: "codex", sessionId, force: true })` to explicitly rebind a desktop thread to a room.
+
 ## Core Workflow
 
 ### 1. Launch or Steer Autonomous Dual-Star Collaboration (`kilonova_collaborate`)
@@ -35,9 +41,10 @@ call `kilonova_collaborate`:
 ```
 
 - Pass `"mode": "interrupt"` with a corrective `goal` to steer an active loop.
+- When the user uses `target: "all"` (`@双方`), both agents run Turn 0 independently in read-only mode; after both finish, Kilonova automatically triggers a single Codex cross-comparison & verification turn, followed by Antigravity's review and final unified report (unless the user explicitly forbids discussion).
 - Use `kilonova_room_control` to create/update rooms (`roleMode`: `"split"` | `"dual-write"`,
-  `permissionMode`: `"sandbox-approve"` | `"full-auto"`, `maxRelayTurns`),
-  interrupt active relays (`"action": "interrupt"`), or resolve pending approvals
+  `permissionMode`: `"sandbox-approve"` | `"full-auto"`, `maxRelayTurns`, models, reasoning effort, and per-room API providers),
+  interrupt active relays (`"action": "interrupt"`, optional `"target": "all"|"agy"|"codex"`), or resolve pending approvals
   (`"action": "approve"`, `"approvalId"`, `"decision": "allow"|"deny"`).
 
 ### 2. Sync Antigravity Specs & Shared Ledger

@@ -234,7 +234,10 @@
 
         <!-- Bottom Composer -->
         <footer class="composer" id="composer">
+          <div class="pending-images" id="pending-images"></div>
+          <input id="image-picker" type="file" accept="image/png,image/jpeg,image/webp,image/gif" multiple hidden />
           <div class="composer-toolbar">
+            <button type="button" class="icon-btn" id="btn-add-image" title="添加图片 / Ctrl+V 粘贴截图">🖼 图片</button>
             <div class="target-selector" id="target-selector" role="group" aria-label="指定发送目标">
               <button type="button" class="target-pill target-agy active" data-target="agy">
                 <span class="star-dot dot-agy"></span>@Antigravity
@@ -259,7 +262,7 @@
               id="composer-input"
               class="composer-textarea"
               rows="2"
-              placeholder="输入需求、审阅意见或直接插话（Enter 发送，Shift+Enter 换行）..."
+              placeholder="输入需求，支持 Ctrl+V 粘贴图片（Enter 发送，Shift+Enter 换行）..."
             ></textarea>
             <div class="composer-actions" id="composer-actions">
               <!-- Idle Send -->
@@ -399,6 +402,9 @@
   </div>
 
   <!-- ==================== CREATE ROOM MODAL ==================== -->
+  <div class="image-lightbox" id="image-lightbox" role="dialog" aria-modal="true" aria-label="图片预览" hidden>
+    <button type="button" aria-label="关闭图片预览">×</button><img alt="图片预览" />
+  </div>
   <div class="modal-backdrop hidden" id="create-room-modal" role="dialog" aria-modal="true" aria-labelledby="modal-title">
     <div class="modal-dialog">
       <div class="modal-header">
@@ -423,13 +429,18 @@
 
         <div class="form-field">
           <label for="input-project-path">项目文件夹绝对路径</label>
-          <input
-            id="input-project-path"
-            name="projectPath"
-            type="text"
-            placeholder="例如：G:\my-project 或 /Users/you/project"
-            required
-          />
+          <div class="input-with-action">
+            <input
+              id="input-project-path"
+              name="projectPath"
+              type="text"
+              placeholder="例如：G:\my-project 或 /Users/you/project"
+              required
+            />
+            <button type="button" class="btn-secondary btn-browse-folder" id="btn-browse-project-path">
+              选择文件夹
+            </button>
+          </div>
         </div>
 
         <div class="form-row-2">

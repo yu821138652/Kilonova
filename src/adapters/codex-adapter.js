@@ -9,11 +9,22 @@ import {
   terminateChildProcess,
 } from './base.js';
 import { resolveBinaryPath, spawnCliProcess } from '../cli-detect.js';
+import { PACKAGE_VERSION } from '../version.js';
+import { setTimeout as delay } from 'node:timers/promises';
+
+function resumeFailure(err) {
+  const message = err.message || '';
+  if (['EBUSY', 'EAGAIN', 'ETIMEDOUT', 'EIO', 'EINTR'].includes(err.code)
+    || /(?:\bbusy\b|lock(?:ed|ing)?\b|timed? ?out|temporar(?:y|ily)|sharing violation|os error (?:32|33)\b|\bI\/O error\b)/i.test(message)) return 'retry';
+  if (/access denied|permission denied|unauthorized|forbidden|invalid (?:request|params)|authentication/i.test(message)) return 'fail';
+  if (/^no rollout found for thread id\b|^invalid session id\b|^invalid thread(?: id)?(?:$|:)|^(?:missing|corrupt(?:ed)?) (?:thread|rollout)\b|^(?:thread|rollout)(?: (?:id )?[\w-]+)?(?: is| was)? (?:not found|missing|corrupt(?:ed)?|does not exist)\b|^not found$/i.test(message.trim())) return 'replace';
+  return 'fail';
+}
 
 const CLIENT_INFO = {
   name: 'kilonova',
   title: 'Kilonova',
-  version: '0.1.0',
+  version: PACKAGE_VERSION,
 };
 
 function mapCodexToolItem(item, completed = false) {
@@ -118,6 +129,8 @@ export class CodexAdapter extends BaseAgentAdapter {
       permissionMode: options.permissionMode ?? PERMISSION_MODES.SANDBOX_APPROVE,
     });
 
+    this.extraArgs = options.extraArgs || [];
+    this.ephemeral = options.ephemeral === true;
     this.process = null;
     this.rpc = null;
     this.serverInfo = null;
@@ -164,9 +177,10 @@ export class CodexAdapter extends BaseAgentAdapter {
     }
 
     this._disposed = false;
+    this.extraArgs = this.extraArgs || [];
     this.binaryPath = await resolveBinaryPath('codex', this.binaryPath, { env: this.env || process.env });
 
-    const proc = spawnCliProcess(this.binaryPath, ['app-server', '--stdio'], {
+    const proc = spawnCliProcess(this.binaryPath, ['app-server', '--stdio', ...this.extraArgs], {
       cwd: this.cwd,
       env: { ...(this.env || process.env), KILONOVA_INTERNAL_CHILD: '1' },
       spawnFn: this.spawnFn,
@@ -234,64 +248,87 @@ export class CodexAdapter extends BaseAgentAdapter {
 
       rpc.notify('initialized');
 
-      const threadParams = {
-        cwd: this.cwd,
-        approvalPolicy: this._getApprovalPolicy(),
-        sandbox: this._getThreadSandboxMode(),
-        ...(this.model ? { model: this.model } : {}),
-      };
+      const threadParams = this._threadParams();
 
-      let threadRes = null;
-      if (this.sessionId) {
-        try {
-          threadRes = await rpc.request(
-            'thread/resume',
-            {
-              threadId: this.sessionId,
-              ...threadParams,
-              excludeTurns: true,
-            },
-            { timeoutMs: 30000 },
-          );
-        } catch (resumeErr) {
-          this._emitError({
-            turnId: null,
-            message: `Codex session resume failed (${resumeErr.message}); starting a fresh thread.`,
-            fatal: false,
-          });
-          threadRes = await rpc.request('thread/start', threadParams, { timeoutMs: 30000 });
-        }
-      } else {
-        threadRes = await rpc.request('thread/start', threadParams, { timeoutMs: 30000 });
-      }
+      const threadRes = this.sessionId
+        ? await this._resumeThread(rpc, threadParams)
+        : await rpc.request('thread/start', threadParams, { timeoutMs: 30000 });
 
-      const resolvedSessionId = threadRes?.thread?.id || threadRes?.thread?.sessionId || this.sessionId;
-      this.sessionId = resolvedSessionId || null;
-
-      if (this.sessionId && this.roomName) {
-        try {
-          await rpc.request(
-            'thread/name/set',
-            { threadId: this.sessionId, name: this.roomName },
-            { timeoutMs: 5000 },
-          );
-        } catch {
-          // Best-effort naming; ignore if unsupported by the local Codex version.
-        }
-      }
-
-      this.ready = true;
-      if (this.sessionId) {
-        this._emitSessionInfo(this.sessionId);
-      }
-      return { sessionId: this.sessionId };
+      return await this._activateSession(threadRes);
     } catch (err) {
       await this.dispose();
       throw err;
     }
   }
 
-  async sendTurn({ turnId, text, systemContext } = {}) {
+  async _resumeThread(rpc, params) {
+    const threadId = this.sessionId;
+    const backoff = [250, 600];
+    for (let attempt = 0; ; attempt++) {
+      try {
+        return await rpc.request('thread/resume', { threadId, ...params, excludeTurns: true }, { timeoutMs: 30000 });
+      } catch (err) {
+        const action = resumeFailure(err);
+        if (this._disposed || action === 'fail') throw err;
+        if (action === 'replace') {
+          if (this.listenerCount('error')) this._emitError({ message: err.message, fatal: false });
+          const result = await rpc.request('thread/start', params, { timeoutMs: 30000 });
+          if (!result?.thread?.id && !result?.thread?.sessionId) throw new Error('Missing replacement thread ID');
+          this.replacedThreadId = threadId;
+          return result;
+        }
+        if (attempt >= backoff.length) throw err;
+        await delay(backoff[attempt]);
+        if (this._disposed) throw err;
+      }
+    }
+  }
+
+  _threadParams() {
+    return {
+      ...(this.ephemeral ? { ephemeral: true } : {}),
+      cwd: this.cwd,
+      approvalPolicy: this._getApprovalPolicy(),
+      sandbox: this._getThreadSandboxMode(),
+      ...(this.model ? { model: this.model } : {}),
+    };
+  }
+
+  async resetSession() {
+    if (this.busy || this._activeTurn) throw new Error('Cannot reset an active turn');
+    if (!this.ready || !this.rpc) {
+      this.sessionId = null;
+      return this.start();
+    }
+    const threadRes = await this.rpc.request('thread/start', this._threadParams(), { timeoutMs: 30000 });
+    if (!(threadRes?.thread?.id || threadRes?.thread?.sessionId)) throw new Error('Missing new session ID');
+    return this._activateSession(threadRes);
+  }
+
+  async _activateSession(threadRes) {
+    const resolvedSessionId = threadRes?.thread?.id || threadRes?.thread?.sessionId || this.sessionId;
+    this.sessionId = resolvedSessionId || null;
+
+    if (this.sessionId && this.roomName) {
+      try {
+        await this.rpc.request(
+          'thread/name/set',
+          { threadId: this.sessionId, name: this.roomName },
+          { timeoutMs: 5000 },
+        );
+      } catch {
+        // Best-effort naming; ignore if unsupported by the local Codex version.
+      }
+    }
+
+    this.ready = true;
+    if (this.sessionId) {
+      this._emitSessionInfo(this.sessionId);
+    }
+    return { sessionId: this.sessionId };
+  }
+
+  async sendTurn({ turnId, text, systemContext, attachments = [] } = {}) {
     if (!this.ready || !this.rpc) {
       await this.start();
     }
@@ -335,7 +372,9 @@ export class CodexAdapter extends BaseAgentAdapter {
 
       const params = {
         threadId: this.sessionId,
-        input: [{ type: 'text', text: fullText, text_elements: [] }],
+        input: [{ type: 'text', text: fullText, text_elements: [] }, ...attachments.flatMap((att) =>
+          att.path ? [{ type: 'localImage', path: att.path }]
+            : att.dataUrl || att.data ? [{ type: 'image', url: att.dataUrl || `data:${att.mimeType};base64,${att.data}` }] : [])],
         cwd: this.cwd,
         approvalPolicy: this._getApprovalPolicy(),
         sandboxPolicy: this._getTurnSandboxPolicy(),
@@ -622,6 +661,7 @@ export class CodexAdapter extends BaseAgentAdapter {
 
       const result = {
         text: finalText,
+        error: turn.status === 'failed' ? turn.error?.message || 'Codex turn failed' : null,
         sessionId: this.sessionId,
         aborted,
       };

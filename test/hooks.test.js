@@ -24,6 +24,11 @@ import {
   resolveKilonovaBin,
 } from '../src/installer.js';
 
+import { PACKAGE_VERSION } from '../src/version.js';
+
+// Avoid parent KILONOVA_INTERNAL_CHILD=1 leaking into hook tests when run inside an agent shell
+delete process.env.KILONOVA_INTERNAL_CHILD;
+
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 const REPO_ROOT = path.resolve(__dirname, '..');
@@ -52,6 +57,78 @@ describe('Kilonova Hooks Runner (src/hooks/runner.js)', () => {
 
   afterEach(async () => {
     await fs.rm(tmpRoot, { recursive: true, force: true }).catch(() => {});
+  });
+
+  it('prioritizes dialogue over a large ledger, saves full text and acknowledges only the delivered snapshot', async () => {
+    const hub = createSharedHub({ dataDir });
+    const { room } = await hub.bindRoom({ projectPath: boundRepo, agyDesktopSessionId: 'desk' });
+    const options = { hub, client: 'agy', event: 'pre-invocation', cwd: boundRepo, env: {},
+      stdinText: JSON.stringify({ conversationId: 'desk' }) };
+    const decisions = Array.from({ length: 15 }, () => ({ title: 'old decision', summary: 'x'.repeat(1000) }));
+    await hub.store.writeLedger(room.id, { decisions, updatedAt: new Date().toISOString() });
+    for (let i = 0; i < 18; i++) {
+      await hub.store.appendMessage(room.id, { sender: 'codex', kind: 'chat', text: 'answer-' + i + ' ' + 'y'.repeat(1400) + ' end-' + i });
+    }
+    await hub.store.appendMessage(room.id, { sender: 'human', kind: 'chat', text: 'latest question' });
+    await hub.store.appendMessage(room.id, { sender: 'agy', kind: 'chat', text: 'latest reply',
+      attachments: [{ name: 'plan.png' }], tools: [{ name: 'inspect', status: 'done' }] });
+    await hub.store.appendMessage(room.id, { sender: 'agy', kind: 'chat', text: 'Error: corrupted file' });
+    await hub.getIncrementalContext(room.id, 'agy', { advanceCursor: true, includeDiff: false });
+    const file = path.join(hub.store.getRoomDir(room.id), 'desktop-sync-agy.md');
+    await fs.mkdir(file);
+    await assert.rejects(runHook(options));
+    assert.equal((await hub.store.readLedger(room.id)).desktopCursors?.agy, undefined);
+    await fs.rmdir(file);
+    const acknowledge = hub.acknowledgeDesktopSync.bind(hub);
+    hub.acknowledgeDesktopSync = async ctx => {
+      await hub.store.appendMessage(room.id, { sender: 'codex', kind: 'chat', text: 'arrived during sync' });
+      await acknowledge(ctx);
+    };
+    const first = await runHook(options);
+    hub.acknowledgeDesktopSync = acknowledge;
+    const step = JSON.parse(first.stdout).injectSteps[0].systemMessage;
+    assert.ok(step.systemMessage.length <= 12000 && step.systemMessage.length > 8400);
+    assert.match(step.systemMessage, /Unseen Kilonova Dialogue[\s\S]*latest question[\s\S]*plan.png.*inspect/);
+    assert.doesNotMatch(step.systemMessage, /corrupted file/);
+    assert.ok(step.systemMessage.includes(file));
+    assert.match(step.metadata.user_markdown, /20 条对话[\s\S]*latest question[\s\S]*latest reply/);
+    assert.ok(step.metadata.user_markdown.includes(file));
+    const full = await fs.readFile(file, 'utf8');
+    assert.match(full, /answer-0 .*end-0[\s\S]*end-17/);
+    const next = await runHook({ ...options, maxChars: 400 });
+    assert.ok(next.markdown.length <= 400);
+    assert.match(next.markdown, /arrived during sync/);
+    assert.doesNotMatch(next.markdown, /old decision|latest question/);
+    assert.equal((await runHook(options)).stdout, '');
+    await hub.dispose();
+  });
+
+  it('follows a fork across two generations without taking a sibling room or changing runtime IDs', async () => {
+    const hub = createSharedHub({ dataDir });
+    const { room } = await hub.bindRoom({ projectPath: boundRepo, agyDesktopSessionId: 'root' });
+    await hub.updateRuntimeSession(room.id, 'agy', 'relayId', 'relay');
+    const { room: sibling } = await hub.bindRoom({ projectPath: boundRepo, createNew: true, agyDesktopSessionId: 'other' });
+    const options = { hub, client: 'agy', event: 'session-start', cwd: boundRepo, env: {},
+      stdinText: JSON.stringify({ conversationId: 'child' }),
+      resolveParent: id => ({ child: 'middle', middle: 'root' })[id] };
+    const result = await runHook(options);
+    assert.equal(result.reason, 'matched-forked-desktop-session');
+    assert.equal(result.roomId, room.id);
+    assert.deepEqual((await hub.store.getRoom(room.id)).sessions.agy,
+      { desktopId: 'child', workerId: null, relayId: 'relay' });
+    assert.equal((await hub.store.getRoom(sibling.id)).sessions.agy.desktopId, 'other');
+    const cycle = await runHook({ ...options, stdinText: '{"conversationId":"unknown"}', resolveParent: id => id });
+    assert.equal(cycle.matched, false);
+    await hub.dispose();
+  });
+
+  it('refreshes host cache before ignoring subsequent invocations, but never from internal workers', async () => {
+    await fs.mkdir(dataDir);
+    const env = { ANTIGRAVITY_LS_ADDRESS: 'localhost:12345', ANTIGRAVITY_CSRF_TOKEN: 'fixture' };
+    const options = { dataDir, env, client: 'agy', event: 'pre-invocation', stdinText: '{"invocationNum":3}' };
+    await runHook(options);
+    await runHook({ ...options, env: { ...env, KILONOVA_INTERNAL_CHILD: '1', ANTIGRAVITY_LS_ADDRESS: 'localhost:45678' } });
+    assert.equal(JSON.parse(await fs.readFile(path.join(dataDir, 'agy-host.json'), 'utf8')).lsAddress, env.ANTIGRAVITY_LS_ADDRESS);
   });
 
   it('stays completely silent and zero-touch when dataDir has no rooms.json', async () => {
@@ -408,7 +485,8 @@ describe('Kilonova Hooks Runner (src/hooks/runner.js)', () => {
     assert.equal(messages[1].meta.mirrored, true);
     assert.equal(messages[1].meta.stepIndex, 2);
 
-    // 4. Codex sees Antigravity's mirrored 1-on-1 messages as unseen updates on next UserPromptSubmit
+    // 4. Codex desktop hook does NOT inject Antigravity's 1-on-1 solo chat (peer solo chats stay out of desktop sync),
+    // while Kilonova collaboration messages involving Codex DO sync cleanly.
     const codexPeerSync = await runHook({
       client: 'codex',
       event: 'user-prompt',
@@ -417,10 +495,30 @@ describe('Kilonova Hooks Runner (src/hooks/runner.js)', () => {
       stdinText: JSON.stringify({ session_id: 'codex-sess-1', cwd: boundRepo, prompt: '接着改一下测试' }),
     });
     assert.equal(codexPeerSync.exitCode, 0);
-    assert.equal(codexPeerSync.injected, true, 'peer Codex must still receive unseen Antigravity mirrored messages');
-    const codexPayload = JSON.parse(codexPeerSync.stdout);
-    assert.match(codexPayload.hookSpecificOutput.additionalContext, /路由守卫/);
-    assert.doesNotMatch(codexPayload.hookSpecificOutput.additionalContext, /接着改一下测试/, 'Codex must not self-inject its own mirrored prompt');
+    assert.equal(codexPeerSync.injected, false, 'peer 1-on-1 solo chat should not be injected into the other agent desktop');
+
+    // Collaboration turn targeting auto/codex IS synced to Codex desktop
+    await hub.store.appendMessage(room.id, {
+      sender: 'agy',
+      role: 'planner',
+      target: 'codex',
+      kind: 'chat',
+      relayTurn: 1,
+      text: '@codex 请补充路由守卫单测',
+    });
+    const codexCollabSync = await runHook({
+      client: 'codex',
+      event: 'user-prompt',
+      cwd: boundRepo,
+      dataDir,
+      stdinText: JSON.stringify({ session_id: 'codex-sess-1', cwd: boundRepo, prompt: '好的马上补' }),
+    });
+    assert.equal(codexCollabSync.exitCode, 0);
+    assert.equal(codexCollabSync.injected, true, 'collaboration messages involving Codex must sync to Codex desktop');
+    const codexPayload = JSON.parse(codexCollabSync.stdout);
+    assert.match(codexPayload.hookSpecificOutput.additionalContext, /请补充路由守卫单测/);
+    assert.doesNotMatch(codexPayload.hookSpecificOutput.additionalContext, /路由守卫在 src\/router\.js/, 'peer solo chat must stay excluded');
+    assert.doesNotMatch(codexPayload.hookSpecificOutput.additionalContext, /好的马上补/, 'Codex must not self-inject its own mirrored prompt');
   });
 
   it('mirrors Codex 1-on-1 user-prompt & stop and deduplicates repeated stop calls', async () => {
@@ -563,6 +661,232 @@ describe('Kilonova Hooks Runner (src/hooks/runner.js)', () => {
     assert.equal(msgsB.length, 1);
     assert.equal(msgsB[0].text, '只发给 Room B 的消息');
   });
+
+  it('skips mirroring /btw and /side chats (both prompt and stop reply) for Antigravity and Codex, then resumes on normal turns', async () => {
+    const hub = createSharedHub({ dataDir });
+    const { room } = await hub.bindRoom({
+      projectPath: boundRepo,
+      name: 'NoSideMirrorRoom',
+      agySessionId: 'conv-agy-side',
+      codexSessionId: 'codex-sess-side',
+    });
+
+    // 1. Antigravity /btw prompt + stop transcript -> completely skipped
+    await runHook({
+      client: 'agy',
+      event: 'pre-invocation',
+      cwd: boundRepo,
+      dataDir,
+      stdinText: JSON.stringify({
+        conversationId: 'conv-agy-side',
+        cwd: boundRepo,
+        invocationNum: 0,
+        lastUserInput: '<USER_REQUEST>\n/btw 顺便问下这个正则啥意思\n</USER_REQUEST>',
+      }),
+    });
+    const agyBtwTranscript = path.join(tmpRoot, 'agy-btw.jsonl');
+    await fs.writeFile(
+      agyBtwTranscript,
+      [
+        JSON.stringify({ step_index: 1, type: 'USER_INPUT', content: '<USER_REQUEST>\n/btw 顺便问下这个正则啥意思\n</USER_REQUEST>' }),
+        JSON.stringify({ step_index: 2, type: 'PLANNER_RESPONSE', content: '这是匹配空白字符的正则。' }),
+      ].join('\n') + '\n',
+      'utf8',
+    );
+    await runHook({
+      client: 'agy',
+      event: 'stop',
+      cwd: boundRepo,
+      dataDir,
+      stdinText: JSON.stringify({
+        conversationId: 'conv-agy-side',
+        cwd: boundRepo,
+        transcriptPath: agyBtwTranscript,
+      }),
+    });
+
+    // 2. Antigravity /side (with mention prefix) + metadata flag -> skipped
+    await runHook({
+      client: 'agy',
+      event: 'pre-invocation',
+      cwd: boundRepo,
+      dataDir,
+      stdinText: JSON.stringify({
+        conversationId: 'conv-agy-side',
+        cwd: boundRepo,
+        invocationNum: 0,
+        lastUserInput: '@[plugin:kilonova] /side 临时查个参数',
+      }),
+    });
+    await runHook({
+      client: 'agy',
+      event: 'stop',
+      cwd: boundRepo,
+      dataDir,
+      stdinText: JSON.stringify({
+        conversationId: 'conv-agy-side',
+        cwd: boundRepo,
+        isSide: true,
+        transcriptPath: agyBtwTranscript,
+      }),
+    });
+
+    // 3. Codex /side prompt + stop WITHOUT prompt/transcript_path -> suppressNextStop skips reply too
+    await runHook({
+      client: 'codex',
+      event: 'user-prompt',
+      cwd: boundRepo,
+      dataDir,
+      stdinText: JSON.stringify({
+        session_id: 'codex-sess-side',
+        cwd: boundRepo,
+        prompt: '/side 快速查一下端口占用命令',
+      }),
+    });
+    await runHook({
+      client: 'codex',
+      event: 'stop',
+      cwd: boundRepo,
+      dataDir,
+      stdinText: JSON.stringify({
+        session_id: 'codex-sess-side',
+        cwd: boundRepo,
+        last_assistant_message: '可以用 Get-NetTCPConnection 查看端口占用。',
+      }),
+    });
+
+    // 4. Codex /btw prompt + stop -> skipped
+    await runHook({
+      client: 'codex',
+      event: 'user-prompt',
+      cwd: boundRepo,
+      dataDir,
+      stdinText: JSON.stringify({
+        session_id: 'codex-sess-side',
+        cwd: boundRepo,
+        prompt: '/BTW: quick question',
+      }),
+    });
+    await runHook({
+      client: 'codex',
+      event: 'stop',
+      cwd: boundRepo,
+      dataDir,
+      stdinText: JSON.stringify({
+        session_id: 'codex-sess-side',
+        cwd: boundRepo,
+        last_assistant_message: 'Quick answer.',
+      }),
+    });
+
+    assert.equal((await hub.store.getMessages(room.id)).length, 0, '/btw and /side turns must not be mirrored');
+
+    // 5. Subsequent normal Codex turn mirrors normally (suppression cleared)
+    await runHook({
+      client: 'codex',
+      event: 'user-prompt',
+      cwd: boundRepo,
+      dataDir,
+      stdinText: JSON.stringify({
+        session_id: 'codex-sess-side',
+        cwd: boundRepo,
+        prompt: '现在开始正式修改 runner.js',
+      }),
+    });
+    await runHook({
+      client: 'codex',
+      event: 'stop',
+      cwd: boundRepo,
+      dataDir,
+      stdinText: JSON.stringify({
+        session_id: 'codex-sess-side',
+        cwd: boundRepo,
+        last_assistant_message: '已完成 runner.js 修改。',
+      }),
+    });
+
+    const msgs = await hub.store.getMessages(room.id);
+    assert.equal(msgs.length, 2);
+    assert.equal(msgs[0].text, '现在开始正式修改 runner.js');
+    assert.equal(msgs[1].text, '已完成 runner.js 修改。');
+  });
+
+  it('prevents cross-talk on multi-room dirs and single rooms bound to a different desktop session, while auto-claiming unbound single rooms', async () => {
+    const hub = createSharedHub({ dataDir });
+    const { room: singleRoom } = await hub.bindRoom({
+      projectPath: boundRepo,
+      name: 'Single Unbound Room',
+    });
+
+    // 1. Single room with desktopId=null -> conv-first auto-claims it
+    const claimRes = await runHook({
+      client: 'agy',
+      event: 'pre-invocation',
+      cwd: boundRepo,
+      dataDir,
+      stdinText: JSON.stringify({
+        conversationId: 'conv-first',
+        cwd: boundRepo,
+        invocationNum: 0,
+        lastUserInput: '认领单房间',
+      }),
+    });
+    assert.equal(claimRes.matched, true);
+    assert.equal(claimRes.roomId, singleRoom.id);
+
+    // 2. Different conversation in the same single-room dir must NOT cross-talk
+    const intruderRes = await runHook({
+      client: 'agy',
+      event: 'pre-invocation',
+      cwd: boundRepo,
+      dataDir,
+      stdinText: JSON.stringify({
+        conversationId: 'conv-intruder',
+        cwd: boundRepo,
+        invocationNum: 0,
+        lastUserInput: '不应该串台进单房间',
+      }),
+    });
+    assert.equal(intruderRes.matched, false);
+    assert.equal(intruderRes.injected, false);
+    assert.equal(intruderRes.reason, 'session-bound-to-different-conversation');
+
+    // 3. Add a second room in the same projectPath -> unknown session must NOT match either room
+    await hub.bindRoom({
+      projectPath: boundRepo,
+      name: 'Second Room',
+      agySessionId: 'conv-second',
+      createNew: true,
+    });
+    const ambigRes = await runHook({
+      client: 'agy',
+      event: 'pre-invocation',
+      cwd: boundRepo,
+      dataDir,
+      stdinText: JSON.stringify({
+        conversationId: 'conv-unknown-multi',
+        cwd: boundRepo,
+        invocationNum: 0,
+        lastUserInput: '不应该串台进多房间目录',
+      }),
+    });
+    assert.equal(ambigRes.matched, false);
+    assert.equal(ambigRes.injected, false);
+    assert.equal(ambigRes.reason, 'ambiguous-multi-room-for-unbound-session');
+
+    // 4. KILONOVA_INTERNAL_CHILD=1 exits silently without mirroring OR injecting
+    const childRes = await runHook({
+      client: 'agy',
+      event: 'session-start',
+      cwd: boundRepo,
+      dataDir,
+      env: { ...process.env, KILONOVA_INTERNAL_CHILD: '1' },
+      stdinText: JSON.stringify({ conversationId: 'conv-first', cwd: boundRepo }),
+    });
+    assert.equal(childRes.matched, false);
+    assert.equal(childRes.injected, false);
+    assert.equal(childRes.reason, 'internal-kilonova-child');
+  });
 });
 
 describe('Kilonova Plugin Bundles Spec Compliance', () => {
@@ -586,7 +910,7 @@ describe('Kilonova Plugin Bundles Spec Compliance', () => {
       assert.ok(allowedFields.has(key), `unexpected plugin.json field: ${key}`);
     }
     assert.equal(manifest.name, 'kilonova');
-    assert.equal(manifest.version, '1.0.0');
+    assert.equal(manifest.version, PACKAGE_VERSION);
     assert.ok(manifest.description && manifest.description.length > 20);
     assert.ok(Array.isArray(manifest.suggestedPrompts) && manifest.suggestedPrompts.length <= 3);
 
@@ -920,6 +1244,52 @@ describe('Kilonova Installer (src/installer.js)', () => {
       assert.match(installOut.stdout, /config\.toml/);
     } finally {
       await fs.rm(cliTmp, { recursive: true, force: true }).catch(() => {});
+    }
+  });
+
+  it('keeps desktopCursors aligned when mirroring desktop chat and formats zero-dialogue banner cleanly', async () => {
+    const tmp = await makeTempDir('kilonova-hook-mirror-cursor-');
+    try {
+      const dDir = path.join(tmp, 'data');
+      const repo = path.join(tmp, 'repo');
+      await fs.mkdir(repo, { recursive: true });
+      const hub = createSharedHub({ dataDir: dDir });
+      const { room } = await hub.bindRoom({
+        projectPath: repo,
+        name: 'MirrorCursorRoom',
+        agyDesktopSessionId: 'conv-mc-1',
+        autoCreateAgyDesktop: false,
+      });
+
+      // Only a decision (0 dialogue messages) -> user_markdown should not say "同步 0 条对话"
+      await hub.recordDecision(room.id, { title: 'Use WAL read-only', summary: 'Never write desktop DB directly', author: 'agy' });
+      const first = await runHook({
+        client: 'agy',
+        event: 'session-start',
+        cwd: repo,
+        dataDir: dDir,
+        env: { ...process.env, KILONOVA_INTERNAL_CHILD: '' },
+        stdinText: JSON.stringify({ conversationId: 'conv-mc-1', cwd: repo }),
+      });
+      assert.equal(first.injected, true);
+      const firstBanner = JSON.parse(first.stdout).injectSteps[0].systemMessage.metadata.user_markdown;
+      assert.doesNotMatch(firstBanner, /同步 0 条对话/);
+      assert.match(firstBanner, /1 项决策/);
+
+      // Mirror a desktop prompt; desktopCursors.agy.messageSeq should advance safely with it
+      const pre = await runHook({
+        client: 'agy',
+        event: 'pre-invocation',
+        cwd: repo,
+        dataDir: dDir,
+        env: { ...process.env, KILONOVA_INTERNAL_CHILD: '' },
+        stdinText: JSON.stringify({ conversationId: 'conv-mc-1', cwd: repo, invocationNum: 0, lastUserInput: '只读验证通过' }),
+      });
+      assert.equal(pre.injected, false);
+      const ledger = await hub.store.readLedger(room.id);
+      assert.equal(ledger.desktopCursors.agy.messageSeq, 1);
+    } finally {
+      await fs.rm(tmp, { recursive: true, force: true }).catch(() => {});
     }
   });
 });

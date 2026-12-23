@@ -1,9 +1,42 @@
 {
   "name": "kilonova",
-  "version": "1.0.0",
+  "version": "1.2.0",
   "description": "Kilonova — Where frontier coding agents collide in real time to forge better software.",
   "type": "module",
   "license": "MIT",
+  "author": "Kilonova Contributors",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/yu821138652/Kilonova.git"
+  },
+  "homepage": "https://github.com/yu821138652/Kilonova#readme",
+  "bugs": {
+    "url": "https://github.com/yu821138652/Kilonova/issues"
+  },
+  "keywords": [
+    "antigravity",
+    "codex",
+    "mcp",
+    "multi-agent",
+    "coding-agent",
+    "swarm",
+    "collaboration",
+    "cli"
+  ],
+  "files": [
+    "bin/",
+    "src/",
+    "public/",
+    "plugins/",
+    "docs/",
+    "kilonova.cmd",
+    "kn.cmd",
+    "LICENSE",
+    "README.md",
+    "README_EN.md",
+    "CHANGELOG.md",
+    "SECURITY.md"
+  ],
   "engines": {
     "node": ">=22.0.0"
   },

@@ -4,6 +4,8 @@ node_modules/
 # Local runtime data & temporary test artifacts
 .kilonova/
 .kilonova-data/
+.work-*/
+.work-v120/
 tmp/
 temp/
 coverage/

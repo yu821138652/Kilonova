@@ -8,12 +8,91 @@ import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 
 import {
+  buildSessionRecoveryContext,
   extractRelayPeer,
   parseMentionTargets,
   stripCodeForMentions,
 } from '../src/prompts.js';
 import { RoomStore } from '../src/store.js';
+import { MAX_ATTACHMENT_BYTES } from '../src/store.js';
 import { createKilonovaServer } from '../src/server.js';
+
+const IMAGE_PNG = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+a0f8AAAAASUVORK5CYII=';
+
+test('room images persist privately, survive reload and relay to the first peer turn through HTTP', async (t) => {
+  await fs.mkdir(path.resolve('tmp'), { recursive: true });
+  const root = await fs.mkdtemp(path.resolve('tmp/image-http-'));
+  const projectPath = path.join(root, 'project');
+  await fs.mkdir(projectPath);
+  await execFileAsync('git', ['init'], { cwd: projectPath, windowsHide: true });
+  const projectEntries = await fs.readdir(projectPath);
+  const calls = [];
+  const factory = (agent) => (options) => {
+    const adapter = new MockAgentAdapter(agent, options, async () => ({}));
+    adapter.sendTurn = async (args) => {
+      calls.push({ agent, ...args });
+      return { text: agent === 'agy' ? 'Please implement. @codex' : 'Reviewed screenshot.', sessionId: adapter.sessionId };
+    };
+    return adapter;
+  };
+  const app = await createKilonovaServer({ port: 0, dataDir: path.join(root, 'data'), detectClisFn: async () => ({}), adapterFactories: { agy: factory('agy'), codex: factory('codex') } });
+  t.after(async () => { await app.stop(); await fs.rm(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }); });
+  const { url } = await app.start();
+  const { data: created } = await httpJson(url, '/api/rooms', { method: 'POST', body: { projectPath } });
+  const roomId = created.room.id;
+  const response = await httpJson(url, `/api/rooms/${roomId}/messages`, { method: 'POST', body: { images: [{ name: '../screenshot.png', dataUrl: `data:image/png;base64,${IMAGE_PNG}` }], target: 'auto' } });
+  assert.equal(response.status, 200);
+  const message = response.data.message;
+  assert.equal(message.text, '');
+  const att = message.attachments[0];
+  assert.equal(att.name, 'screenshot.png');
+  assert.equal(att.data, undefined);
+  assert.equal(att.dataUrl, undefined);
+  assert.ok(att.path.startsWith(app.store.getAttachmentsDir(roomId)));
+  const session = await app.orchestrator.getSession(roomId);
+  const deadline = Date.now() + 5000;
+  while ((calls.length < 2 || session.getStatus().activeAgent) && Date.now() < deadline) {
+    await new Promise((resolve) => setTimeout(resolve, 20));
+  }
+  assert.deepEqual(calls.map((c) => c.agent), ['agy', 'codex']);
+  assert.match(calls[0].text, /Human -> @auto/);
+  for (const call of calls) {
+    assert.deepEqual(call.attachments.map((a) => a.id), [att.id]);
+    assert.match(call.text, /Attached images: screenshot.png/);
+  }
+  const binary = await fetch(`${url}/api/rooms/${roomId}/attachments/${att.fileName}`);
+  assert.equal(binary.status, 200);
+  assert.equal(binary.headers.get('content-type'), 'image/png');
+  assert.equal(binary.headers.get('x-content-type-options'), 'nosniff');
+  assert.deepEqual(Buffer.from(await binary.arrayBuffer()), Buffer.from(IMAGE_PNG, 'base64'));
+  const reloaded = new RoomStore(app.store.dataDir);
+  assert.equal((await reloaded.getMessages(roomId))[0].attachments[0].id, att.id);
+  assert.equal((await reloaded.readAttachment(roomId, att.id)).size, att.size);
+  assert.match(await app.store.readSummary(roomId), /附带 1 张图片/);
+  const ctx = await app.hub.getIncrementalContext(roomId, 'agy', { includeFullMessages: true, includeDiff: false, advanceCursor: false });
+  assert.match(ctx.markdown, /附带 1 张图片/);
+  assert.deepEqual(await fs.readdir(projectPath), projectEntries);
+  assert.equal((await fetch(`${url}/api/rooms/${roomId}/attachments/att_abcdef.png`)).status, 404);
+  assert.equal((await fetch(`${url}/api/rooms/${roomId}/attachments/..%2Frooms.json`)).status, 400);
+  for (const body of [{}, { images: Array(7).fill({}) }, { images: [{ mimeType: 'image/svg+xml', data: IMAGE_PNG }] }]) {
+    assert.equal((await httpJson(url, `/api/rooms/${roomId}/messages`, { method: 'POST', body })).status, 400);
+  }
+  for (const input of [
+    { mimeType: 'image/png', data: '' }, { mimeType: 'image/png', data: 'abc?' },
+    { mimeType: 'image/png', data: 'YR==' }, { dataUrl: 'data:image/png,abc' },
+    { mimeType: 'image/png', data: Buffer.alloc(MAX_ATTACHMENT_BYTES + 1).toString('base64') },
+  ]) await assert.rejects(app.store.saveAttachment(roomId, input));
+  for (const id of ['../rooms.json', 'att_abc.svg', 'att_ABCD.png', '/att_ab.png']) await assert.rejects(app.store.readAttachment(roomId, id), /Invalid attachment id/);
+  for (const mimeType of ['image/jpg', 'image/jpeg', 'image/webp', 'image/gif']) {
+    const saved = await app.store.saveAttachment(roomId, { mimeType, data: IMAGE_PNG });
+    assert.equal(saved.mimeType, mimeType === 'image/jpg' ? 'image/jpeg' : mimeType);
+    assert.equal((await app.store.readAttachment(roomId, saved.fileName)).mimeType, saved.mimeType);
+  }
+  const maximum = await app.store.saveAttachment(roomId, { mimeType: 'image/png', data: Buffer.alloc(MAX_ATTACHMENT_BYTES).toString('base64') });
+  assert.equal(maximum.size, MAX_ATTACHMENT_BYTES);
+  await app.store.deleteRoom(roomId);
+  assert.equal(await app.store.readAttachment(roomId, att.id), null);
+});
 
 const execFileAsync = promisify(execFile);
 
@@ -95,6 +174,64 @@ class MockAgentAdapter extends EventEmitter {
       binaryPath: this.binaryPath,
     };
   }
+}
+
+test('recovery context filters history and bounds message and character counts', () => {
+  const messages = ['old', '⚠️ Agent 执行出错：bad', 'Error: corrupted file', 'latest', 'trigger'].map(text => ({ id: text, text, kind: 'chat', sender: 'human' }));
+  messages.push({ kind: 'sync', sender: 'system', attachments: [{ name: 'screen.png' }] }, { kind: 'chat', aborted: true, text: 'aborted' });
+  const context = buildSessionRecoveryContext({ messages, excludeMessageId: 'trigger', maxMessages: 2 });
+  assert.match(context, /latest.*\n.*Attached images: screen.png/);
+  assert.doesNotMatch(context, /old|trigger|aborted|corrupted file|执行出错/);
+  assert.equal(buildSessionRecoveryContext({ messages, maxTotalChars: 40 }).length, 40);
+});
+
+for (const repeated of [false, true]) {
+  test('relay recovers once from streamed media error, repeated=' + repeated, async t => {
+    const dataDir = await makeTempDir('kilonova-recovery-');
+    const projectPath = await makeTempDir('kilonova-recovery-project-');
+    const failure = '⚠ INVALID_ARGUMENT (code 400): Unable to process input: the file or media data is empty, corrupted, or malformed.';
+    let adapter;
+    let resets = 0;
+    const app = await createKilonovaServer({ port: 0, dataDir, adapterFactories: {
+      agy: opts => {
+        adapter = new MockAgentAdapter('agy', opts, async (self, { turnId }) => {
+          const text = !resets || repeated ? failure : 'Recovered reply';
+          self.emit('text_delta', { turnId, delta: text });
+          return { text };
+        });
+        adapter.resetSession = async () => {
+          resets++;
+          adapter.sessionId = 'new-relay';
+          return { sessionId: adapter.sessionId };
+        };
+        return adapter;
+      },
+    } });
+    t.after(async () => {
+      await app.stop();
+      for (const dir of [dataDir, projectPath]) await fs.rm(dir, { recursive: true, force: true });
+    });
+    const room = await app.orchestrator.createRoom({ name: 'Recovery', projectPath, agySessionId: 'desktop' });
+    const session = await app.orchestrator.getOrCreateSession(room.id);
+    await session.store.appendMessage(room.id, { kind: 'chat', sender: 'human', text: 'previous work' });
+    await session.store.appendMessage(room.id, { kind: 'chat', sender: 'agy', text: failure });
+    await session.store.writeLedger(room.id, { decisions: [{ title: 'keep design' }], tasks: [{ title: 'ignored task', status: 'done' }] });
+    await session.sendHumanMessage({ text: 'continue work', target: 'agy' });
+    await session.waitUntilIdle();
+    assert.equal(resets, 1);
+    assert.equal(adapter.calls.length, 2);
+    const [first, retry] = adapter.calls;
+    assert.notEqual(first.turnId, retry.turnId);
+    assert.ok(retry.text.startsWith('[Session Recovery Context]'));
+    assert.match(retry.text, /keep design[\s\S]*previous work/);
+    assert.doesNotMatch(retry.text, /INVALID_ARGUMENT|ignored task/);
+    assert.equal(retry.text.split('continue work').length, 2);
+    assert.deepEqual((await session.store.getRoom(room.id)).sessions.agy, { desktopId: 'desktop', workerId: null, relayId: 'new-relay' });
+    const replies = (await session.store.getMessages(room.id)).filter(m => m.sender === 'agy');
+    assert.equal(replies.length, 2);
+    assert.equal(replies.at(-1).text, repeated ? failure : 'Recovered reply');
+    assert.equal(replies.at(-1).meta.sessionRecovered, true);
+  });
 }
 
 async function makeTempDir(prefix) {
@@ -401,10 +538,13 @@ test('HTTP + SSE end-to-end: auto-relay, turn cap, streaming, approvals, config 
     assert.equal(handoffs[1].data.to, 'agy');
     assert.equal(handoffs[1].data.turn, 2);
 
-    // Verify native session IDs were persisted
+    // Verify native session IDs were persisted in isolated desktop/relay slots
     const finalRoomRes = await httpJson(url, `/api/rooms/${room1.id}`);
+    assert.equal(finalRoomRes.data.room.sessions.agy.relayId, 'agy-sess-live');
     assert.equal(finalRoomRes.data.room.agySessionId, 'agy-sess-live');
-    assert.equal(finalRoomRes.data.room.codexSessionId, 'codex-sess-live');
+    assert.equal(finalRoomRes.data.room.sessions.codex.relayId, 'codex-sess-live');
+    assert.equal(finalRoomRes.data.room.sessions.codex.desktopId, 'sess_codex_1');
+    assert.equal(finalRoomRes.data.room.codexSessionId, 'sess_codex_1');
     assert.equal(finalRoomRes.data.pendingApprovals.length, 0);
 
     // Verify split roles were passed to adapters
@@ -650,6 +790,7 @@ test('queue mode prioritizes queued human interjection over auto-relay, and @all
             agyStarted();
           });
         }
+        if (text.includes('[Relay 2/')) return { text: 'Joint report', aborted: false };
         return { text: 'Agy @all response tagging @codex', aborted: false };
       }),
       codex: (opts) => new MockAgentAdapter('codex', opts, async (self, { text }) => {
@@ -686,14 +827,16 @@ test('queue mode prioritizes queued human interjection over auto-relay, and @all
     assert.equal(codexReceived.length, 1);
     assert.ok(codexReceived[0].includes('QUEUED_HUMAN_FOLLOWUP'));
 
-    // 2. @all target where agy also tags @codex -> codex runs once (upgraded to relay), not twice
+    // A peer mention in round zero must not launch a second comparison.
     codexReceived.length = 0;
     await httpJson(url, `/api/rooms/${room.id}/messages`, {
       method: 'POST',
       body: { text: 'Both weigh in', target: 'all' },
     });
     await session.waitUntilIdle();
-    assert.equal(codexReceived.length, 1);
+    assert.equal(codexReceived.length, 2);
+    assert.match(codexReceived[0], /Human -> @all/);
+    assert.match(codexReceived[1], /Antigravity independent findings[\s\S]*Codex independent findings/);
 
     // 3. Delete room cleans up cleanly
     const delRes = await httpJson(url, `/api/rooms/${room.id}`, { method: 'DELETE' });
@@ -797,3 +940,230 @@ test('RoomSession.getLiveSnapshot exposes streaming activeMessage, maxRelayTurns
 });
 
 
+
+test('AGY CLI starts clean and imports only missing desktop dialogue once', async t => {
+  const root = await makeTempDir('kn-desktop-context-');
+  const logs = path.join(root, '.gemini', 'antigravity', 'brain', 'desktop-test', '.system_generated', 'logs');
+  await fs.mkdir(logs, { recursive: true });
+  await fs.writeFile(path.join(logs, 'transcript.jsonl'), [
+    { type: 'USER_INPUT', content: '<USER_REQUEST>desktop question</USER_REQUEST>' },
+    { type: 'PLANNER_RESPONSE', content: 'mirrored reply' },
+    { type: 'PLANNER_RESPONSE', thinking: 'private thought' },
+    { type: 'USER_INPUT', content: '/side off topic' },
+    { type: 'PLANNER_RESPONSE', content: 'side reply' },
+    { type: 'USER_INPUT', content: 'continue design' },
+    { type: 'PLANNER_RESPONSE', content: 'desktop answer' },
+  ].map(row => JSON.stringify(row)).join('\n'));
+  t.mock.method(os, 'homedir', () => root);
+  let resumed;
+  const app = await createKilonovaServer({ port: 0, dataDir: path.join(root, 'data'), adapterFactories: {
+    agy: options => {
+      resumed = options.sessionId;
+      return new MockAgentAdapter('agy', options, async () => ({ text: 'done' }));
+    },
+  } });
+  t.after(async () => {
+    await app.stop();
+    await fs.rm(root, { recursive: true, force: true });
+  });
+  const room = await app.orchestrator.createRoom({ projectPath: root, agyDesktopSessionId: 'desktop-test' });
+  const session = await app.orchestrator.getSession(room.id);
+  await session.store.appendMessage(room.id, { kind: 'chat', sender: 'agy', text: 'mirrored reply' });
+  for (const text of ['first', 'second']) {
+    await session.postHumanMessage({ target: 'agy', text });
+    await session.waitUntilIdle();
+  }
+  assert.equal(resumed, null);
+  const [first, second] = session.adapters.agy.calls;
+  assert.match(first.text, /desktop question[\s\S]*desktop answer/);
+  assert.doesNotMatch(first.text, /mirrored reply|private thought|off topic|side reply/);
+  assert.doesNotMatch(second.text, /desktop question|desktop answer/);
+  assert.equal(session.room.sessions.agy.desktopId, 'desktop-test');
+});
+
+async function parallelRoom(t, roleMode = 'split') {
+  const root = await makeTempDir('kn-parallel-');
+  const projectPath = path.join(root, 'project');
+  await fs.mkdir(projectPath);
+  const started = { agy: Promise.withResolvers(), codex: Promise.withResolvers() };
+  const finish = { agy: Promise.withResolvers(), codex: Promise.withResolvers() };
+  const factories = {};
+  for (const agent of Object.keys(started)) {
+    factories[agent] = options => new MockAgentAdapter(agent, options, async (self, { turnId }) => {
+      self.emit('text_delta', { turnId, delta: agent });
+      self._abortFn = () => finish[agent].resolve({ text: agent, aborted: true });
+      started[agent].resolve();
+      return finish[agent].promise;
+    });
+  }
+  const app = await createKilonovaServer({ port: 0, dataDir: path.join(root, 'data'), adapterFactories: factories });
+  const room = await app.orchestrator.createRoom({ name: 'Parallel', projectPath, roleMode });
+  const session = await app.orchestrator.getOrCreateSession(room.id);
+  t.after(async () => {
+    for (const end of Object.values(finish)) end.resolve({});
+    await session.waitUntilIdle();
+    await app.stop();
+    await fs.rm(root, { recursive: true, force: true });
+  });
+  return { app, session, started, finish };
+}
+
+test('split runs AGY while Codex is busy, queues same-agent tasks serially', { timeout: 10000 }, async t => {
+  const { session, started, finish } = await parallelRoom(t);
+  await session.postHumanMessage({ target: 'codex', text: 'slow' });
+  await started.codex.promise;
+  await session.postHumanMessage({ target: 'codex', text: 'queued' });
+  await session.postHumanMessage({ target: 'agy', text: 'question' });
+  await started.agy.promise;
+  const live = await session.getLiveSnapshot();
+  assert.deepEqual(live.status.activeAgents, ['agy', 'codex']);
+  assert.deepEqual(live.status.queueLengths, { agy: 0, codex: 1 });
+  assert.deepEqual(live.activeMessages.map(m => m.text), ['agy', 'codex']);
+  assert.equal(live.activeMessage.id, live.activeMessages[0].id);
+  assert.equal(session.adapters.codex.calls.length, 1);
+  finish.agy.resolve({ text: 'agy concurrent reply' });
+  await session.waitUntilIdle('agy');
+  assert.deepEqual(session.getStatus().activeAgents, ['codex']);
+  finish.codex.resolve({ text: 'codex' });
+  await session.waitUntilIdle();
+  assert.equal(session.adapters.codex.calls.length, 2);
+  assert.match(session.adapters.codex.calls[1].text, /agy concurrent reply/);
+});
+
+test('HTTP targeted interrupt aborts only Codex and leaves AGY running', { timeout: 10000 }, async t => {
+  const { app, session, started, finish } = await parallelRoom(t);
+  const { url } = await app.start();
+  await session.postHumanMessage({ target: 'all', text: 'both' });
+  await Promise.all([started.agy.promise, started.codex.promise]);
+  const snap = await session.getSnapshot();
+  assert.equal(snap.activeMessages.length, 2);
+  for (const m of snap.activeMessages) assert.equal(snap.messages.filter(x => x.id === m.id).length, 1);
+  const response = await httpJson(url, '/api/rooms/' + session.room.id + '/interrupt', {
+    method: 'POST', body: { target: 'codex' },
+  });
+  assert.equal(response.status, 200);
+  assert.deepEqual(session.getStatus().activeAgents, ['agy']);
+  finish.agy.resolve({ text: 'agy' });
+  await session.waitUntilIdle();
+  const { messages } = await session.getSnapshot();
+  assert.equal(messages.find(m => m.sender === 'codex').aborted, true);
+  assert.equal(messages.find(m => m.sender === 'agy').aborted, false);
+  assert.equal(messages.some(m => m.kind === 'relay_handoff'), false);
+});
+
+for (const first of ['agy', 'codex']) {
+  test('@all compares once after both results, then sends to AGY for review, first=' + first, { timeout: 10000 }, async t => {
+    const { session, started, finish } = await parallelRoom(t, 'dual-write');
+    await session.postHumanMessage({ target: 'all', text: '没有禁止交流，请核对双方结论' });
+    await Promise.all([started.agy.promise, started.codex.promise]);
+    for (const agent of ['agy', 'codex']) {
+      const call = session.adapters[agent].calls[0];
+      assert.ok(call.text.includes('[Human -> @all (Antigravity & Codex 并行)]:'));
+      assert.match(call.systemContext, /Work independently/);
+      assert.match(call.systemContext, /Do not edit files/);
+      assert.equal(call.roleMode, 'planner');
+    }
+    const last = first === 'agy' ? 'codex' : 'agy';
+    finish[first].resolve({ text: first + ' evidence' });
+    await session.waitUntilIdle(first);
+    assert.equal(session.adapters.codex.calls.length, 1);
+    assert.equal(session.adapters.agy.calls.length, 1);
+    finish[last].resolve({ text: last + ' evidence' });
+    await session.waitUntilIdle();
+    const { agy, codex } = session.adapters;
+    assert.equal(codex.calls.length, 2);
+    assert.equal(agy.calls.length, 2);
+    assert.equal(codex.calls[1].roleMode, 'planner');
+    assert.equal(agy.calls[1].roleMode, 'implementer');
+    assert.match(codex.calls[1].text, /核对双方结论[\s\S]*agy evidence[\s\S]*codex evidence/);
+    assert.match(codex.calls[1].systemContext, /Compare both independent results/);
+    assert.match(agy.calls[1].text, /Relay 2.*from Codex[\s\S]*codex evidence/);
+    assert.match(agy.calls[1].systemContext, /single final report/);
+    assert.match(agy.calls[1].systemContext, /kilonova_lease_files[\s\S]*kilonova_delegate/);
+    const { messages } = await session.getSnapshot();
+    assert.deepEqual(messages.filter(m => m.kind === 'relay_handoff').map(m => m.target), ['codex', 'agy']);
+  });
+}
+
+for (const text of ['禁止交流，各自独立汇报', 'do not discuss']) {
+  test('@all honors independent reporting even with reciprocal mentions: ' + text, { timeout: 10000 }, async t => {
+    const { session, started, finish } = await parallelRoom(t);
+    await session.postHumanMessage({ target: 'all', text });
+    await Promise.all([started.agy.promise, started.codex.promise]);
+    finish.agy.resolve({ text: 'one @codex' });
+    finish.codex.resolve({ text: 'two @agy' });
+    await session.waitUntilIdle();
+    assert.equal(session.getStatus().turnCount, 2);
+    for (const agent of ['agy', 'codex']) {
+      assert.match(session.adapters[agent].calls[0].systemContext, /No discussion/);
+    }
+  });
+}
+
+for (const conflict of [true, false]) {
+  test('dual-write gates simultaneous dispatch by live lease overlap=' + conflict, { timeout: 10000 }, async t => {
+    const { session, started, finish } = await parallelRoom(t, 'dual-write');
+    const expiresAt = new Date(Date.now() + 60000).toISOString();
+    await session.store.writeLeases(session.room.id, { leases: [
+      { id: 'a', agent: 'agy', patterns: ['src/**/*.js'], expiresAt },
+      { id: 'b', agent: 'codex', patterns: [conflict ? 'src/lib/a.js' : 'test/a.js'], expiresAt },
+      { id: 'c', agent: 'codex', patterns: ['src/old.js'], expiresAt: new Date(0).toISOString() },
+    ] });
+    await session.postHumanMessage({ target: 'all', text: 'both' });
+    await started.agy.promise;
+    if (conflict) {
+      assert.equal(session.getStatus().queueLengths.codex, 1);
+      assert.deepEqual(session.getStatus().activeAgents, ['agy']);
+    } else {
+      await started.codex.promise;
+      assert.equal(session.getActiveMessages().length, 2);
+    }
+    finish.agy.resolve({ text: 'agy' });
+    await started.codex.promise;
+    finish.codex.resolve({ text: 'codex' });
+    await session.waitUntilIdle();
+    assert.equal(session.getStatus().turnCount, 4);
+  });
+}
+
+test('Web room pages opt in on HTTP and SSE while default snapshots keep the complete timeline', async t => {
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), 'kn-web-page-'));
+  const app = await createKilonovaServer({ port: 0, dataDir: path.join(root, 'data'), detectClisFn: async () => ({}) });
+  t.after(async () => {
+    await app.stop();
+    await fs.rm(root, { recursive: true, force: true, maxRetries: 5 });
+  });
+  const { url } = await app.start();
+  const { id } = await app.store.createRoom({ projectPath: root });
+  for (const text of ['A', 'B', 'C']) await app.store.appendMessage(id, { text });
+  const session = await app.orchestrator.getSession(id);
+  session.getActiveMessages = () => [{ id: 'live', text: 'D', sender: 'codex' }];
+  const base = url + '/api/rooms/' + id;
+  const json = async suffix => (await fetch(base + suffix)).json();
+  const events = async suffix => {
+    const res = await fetch(base + '/events' + suffix);
+    const reader = res.body.pipeThrough(new TextDecoderStream()).getReader();
+    try {
+      let data = '';
+      while (!data.includes('\n\n')) {
+        const part = await reader.read();
+        assert.ok(!part.done);
+        data += part.value;
+      }
+      return JSON.parse(data.split('\n').find(line => line.startsWith('data:')).slice(5));
+    } finally {
+      await reader.cancel();
+    }
+  };
+  for (const read of [json, events]) {
+    const full = await read('');
+    assert.deepEqual(full.messages.map(m => m.text), ['A', 'B', 'C', 'D']);
+    const page = await read('?limit=2');
+    assert.deepEqual(page.messages.map(m => m.text), ['B', 'C']);
+    assert.equal(page.activeMessages[0].text, 'D');
+    assert.equal(page.hasMoreMessages, true);
+    const rest = await json('/messages?limit=2&beforeOffset=' + page.historyCursor);
+    assert.deepEqual(rest.messages.map(m => m.text), ['A']);
+    assert.equal(rest.hasMoreMessages, false);
+  }
+});

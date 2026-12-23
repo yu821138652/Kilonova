@@ -6,7 +6,7 @@
 
 *A lightweight local Shared Hub, symmetric dual-client plugin suite, and real-time collaboration room for Antigravity and Codex.*
 
-[![Version](https://img.shields.io/badge/version-1.0.0-818CF8)](./package.json)
+[![Version](https://img.shields.io/badge/version-1.2.0-818CF8)](./package.json)
 [![Node.js >= 22](https://img.shields.io/badge/Node.js-24%2B%20%28%3E%3D22%29-339933?logo=node.js&logoColor=white)](https://nodejs.org/)
 [![Zero Dependencies](https://img.shields.io/badge/dependencies-0-22D3EE)](#why-kilonova)
 [![License: MIT](https://img.shields.io/badge/License-MIT-F5B942.svg)](./LICENSE)
@@ -22,7 +22,7 @@
 
 Running Antigravity and Codex side by side usually leaves both agents blind to each other—forcing you to copy-paste specs, diffs, and review comments back and forth while burning gigabytes of RAM across duplicate Electron windows.
 
-**Kilonova v1.0** is a **zero-dependency Node.js 24+ Local Shared Hub** that gives you **two seamlessly connected ways to collaborate**:
+**Kilonova v1.2** is a **zero-dependency Node.js 24+** (`>= 22.0.0`) **Local Shared Hub** that gives you **two seamlessly connected ways to collaborate**:
 
 1. **In-IDE Swarm-Grade Autonomous Collaboration Console + Symmetric Dual Plugins (Recommended)**: After installing the plugins, click **`Kilonova`** right in Antigravity Desktop's top-left sidebar (full-page view) or **`Kilonova Room`** in the right side pane—**no separate browser needed**. Create or switch project rooms in place, type **ONE project goal**, and watch Antigravity ⇄ Codex run an autonomous multi-round Swarm-style collaboration loop live (`Antigravity ━━✦━━▶ Codex` light-rail handoffs, collapsible tool capsules, inline approval cards, instant interrupt/steer), while staying symmetrically synced with Codex Desktop via automatic incremental hooks.
 2. **Optional Standalone Deep-Space Web Chatroom & Observability Board**: Run `kilonova` anytime to launch the standalone browser UI with full streaming chat, inline approvals, and the 3-tab observability drawer (Workspace Diff, Shared Ledger, Jobs & Leases).
@@ -33,7 +33,8 @@ Core engineering guarantees:
 - **100% native ecosystem preserved**: Drives your installed `agy` and `codex` CLIs and native clients directly—keeping all **Plugins, MCP servers, Skills, Rules, and auth state** completely intact.
 - **Zero project-directory intrusion**: All room state, ledgers, leases, jobs, and transcripts live under `~/.kilonova/`. Kilonova **never writes hidden files into your repositories**.
 - **Zero-interference multi-project isolation**: Incremental context hooks only activate inside directories (and subdirectories) bound to a Kilonova room. On any unbound solo project, hooks exit immediately (`exitCode: 0`, empty stdout) with **zero noise and zero extra token cost**.
-- **Seamless solo ↔ group continuity**: Rooms persist real native `agySessionId` and `codexSessionId` values (and auto-name Codex threads via `thread/name/set`). Jump back to native CLI solo sessions anytime (`agy --conversation <id>` / `codex resume <id>`) and sync changes back effortlessly.
+- **Deterministic solo ↔ group continuity & anti-cross-talk**: Rooms separate `desktopId`, `workerId`, and `relayId` slots, mirror 1-on-1 desktop chats cleanly via `SessionStart` / `PreInvocation` / `UserPromptSubmit` / `Stop` hooks (`KILONOVA_INTERNAL_CHILD=1` loop guard, skipping `/btw` and `/side`), and coordinate official Codex single-thread writes across processes via heartbeat leases.
+- **Cross-process consistency & local-first security**: PID-aware file locks protect room, ledger, lease, job, cursor, and provider writes across processes; the local HTTP server validates `Host` / `Origin` / `Sec-Fetch-Site` against DNS rebinding and CSRF; sensitive files use `0o600` permissions with automatic secret redaction.
 
 ---
 
@@ -51,7 +52,7 @@ Frontier model families bring complementary strengths. Kilonova encodes this div
 
 ---
 
-## Core Capabilities (v1.0)
+## Core Capabilities (v1.2)
 
 ### 1. In-Antigravity Swarm-Grade Autonomous Collaboration Console (`ui://kilonova/room-pane`)
 - **Dual-star animation** — Select **`✧ 双星`** at the top of the MCP panel to watch a nine-second loop of two stars spiraling together, merging, and forming again. WebGL2 renders the scene in HDR in real time. Move the pointer or drag to change the view, then click or tap to send out a ripple.
@@ -59,9 +60,15 @@ Frontier model families bring complementary strengths. Kilonova encodes this div
 - **One Goal → Autonomous Multi-Round Collaboration**: Use the top Mission Control bar to create/switch rooms (`+ New`), toggle `split` ⇄ `dual-write`, toggle `sandbox-approve` ⇄ room-scoped **`⚡ Full Auto`**, pick max relay turns (`4`/`6`/`8`/`12`), or hit **`⏹ Interrupt`**. With **`✦ Auto Collaboration`** selected by default in the bottom composer, type one project goal and launch—Antigravity inspects the codebase, writes a bounded Spec, passes the baton to `@codex`, and reviews Codex's real diff/tests until complete.
 - **Full Live Observability & Control**: 3-tab layout putting **`💬 Dual-Star Dialogue`** front and center alongside **`⚡ Background Jobs`** and **`🔒 Ledger & Leases`**:
   - Live streaming agent bubbles + persisted animated light-rail handoff dividers (`Antigravity ━━✦━━▶ Codex · Relay N/M`)
-  - Collapsible **`🧠 Thinking`** and **`🔧 Tool`** capsules (preserving expanded state across polls)
+  - Collapsible **`🧠 Thinking`** and **`🔧 Tool`** capsules (preserving expanded state across polls) and collapsible long messages
   - Inline interactive amber **Approval Cards** (`Allow` / `Deny`)
-  - Instant **`⚡ Interrupt & Steer`** or **`Queue Interjection`** while active; smart 1.5s auto-polling runs only when active and stops immediately when idle.
+  - **Dual-channel parallelism & targeted interrupt**: Independent `agy`/`codex` queues and per-agent stop without disrupting the peer; lightweight `paneOnly` room switching responds immediately and preserves per-room drafts.
+
+### 5. `@all` Auto-Convergence, Swarm Parallel Split & Custom API Providers (New in v1.2)
+- **`@all` Parallel-Then-Converge Barrier**: When sending a prompt to both agents (`target: "all"`), both know they are running in parallel and complete Turn 0 read-only independently; once both finish, the orchestrator automatically dispatches one Codex cross-comparison & verification turn, followed by Antigravity's review and final unified report (skipped when the user explicitly forbids discussion).
+- **Swarm Parallel Implementation**: In `dual-write` mode, Antigravity can claim disjoint advisory file leases (`kilonova_lease_files`), launch Codex asynchronously (`kilonova_delegate(..., async: true)`), implement its own disjoint slice concurrently, and merge/review before reporting.
+- **Per-Room Official vs Custom API Providers**: Global presets live in `~/.kilonova/providers.json` (`0o600`, masked keys in UI/MCP, redacted outputs/exports) with isolated per-provider runtimes, live model probing, custom model IDs, and per-room reasoning effort without polluting global CLI logins.
+- **Cross-Process Consistency & Reliable Cancellation**: Shared PID-aware file locks prevent lost writes across processes; cross-instance job cancellation distinguishes `cancelling` vs `cancelled`, genuinely interrupts the executing adapter, and prevents late completions from overwriting cancelled status.
 
 ### 2. Symmetric Dual-Harness Plugins & Incremental Sync Hooks
 - **Antigravity Desktop Plugin** (`plugins/antigravity/` → installed to `~/.gemini/config/plugins/kilonova/`): Spec-compliant `plugin.json`, stdio `mcp_config.json`, `hooks.json` (`SessionStart` & `PreInvocation`), `assets/logo.svg`, and `skills/kilonova/SKILL.md`.
@@ -92,7 +99,7 @@ Frontier model families bring complementary strengths. Kilonova encodes this div
 
 ---
 
-## Architecture (v1.0)
+## Architecture (v1.2)
 
 ```mermaid
 flowchart TB
@@ -214,7 +221,7 @@ kilonova [options]    # aliases: knova, kn
 | `--data-dir <path>` | `~/.kilonova` | `KILONOVA_DATA_DIR` | Custom state directory |
 | `--no-open` | `false` | — | Do not auto-open the browser on startup |
 | `--help, -h` | — | — | Show CLI help |
-| `--version, -v` | — | — | Print version (`kilonova v1.0.0`) |
+| `--version, -v` | — | — | Print version (`kilonova v1.2.0`) |
 
 ### 2. Local stdio MCP Server (with MCP App Pane)
 
@@ -227,10 +234,10 @@ Starts the zero-dependency stdio JSON-RPC 2.0 MCP server (NDJSON framing by defa
 ### 3. Incremental Context Sync Hooks
 
 ```bash
-kilonova hook <agy|codex> <session-start|pre-invocation|user-prompt> [--cwd <path>] [--data-dir <path>]
+kilonova hook <agy|codex> <session-start|pre-invocation|user-prompt|stop> [--cwd <path>] [--data-dir <path>]
 ```
 
-- **Bound workspace (or subdirectory)**: Emits valid client-specific JSON with unseen layered context (`<= 2400` chars) and advances that client's cursor.
+- **Bound workspace (or subdirectory)**: Emits valid client-specific JSON with unseen layered context (`<= 2400` chars) and advances that client's cursor; `stop` / `pre-invocation` / `user-prompt` coordinate 1-on-1 desktop chat mirroring while ignoring internal child processes and `/btw` / `/side` chats.
 - **Unbound workspace**: Immediately exits `0` with empty stdout—zero noise, zero token overhead.
 
 ### 4. Native Plugin & Config Installer
@@ -240,8 +247,18 @@ kilonova install [antigravity|codex|all] [--dry-run|--apply|--uninstall] [--data
 ```
 
 - `--dry-run` (default): Previews target paths and diffs without writing files.
-- `--apply`: Installs the Antigravity bundle to `~/.gemini/config/plugins/kilonova/` (never mutating `config.json`) and idempotently merges Codex `$CODEX_HOME/config.toml`, `hooks.json`, and `skills/kilonova/SKILL.md` with `.bak` backups.
+- `--apply`: Preflight-validates all target config files (including `hooks.json` JSON syntax) before writing, rolls back on partial write failure, and **preserves your original pre-Kilonova `.bak` backups** across subsequent updates and uninstalls.
 - `--uninstall --apply`: Removes only Kilonova plugin/config entries cleanly.
+
+### 5. Environment Diagnostics & Room Export
+
+```bash
+# Check Node.js version, CLI discovery, plugin/hook status, and data directory health
+kilonova doctor [--data-dir <path>] [--json]
+
+# Export a room's decisions, tasks, handoffs, and dialogue to redacted Markdown
+kilonova export <roomId> [--out <file>] [--limit <n>] [--data-dir <path>]
+```
 
 ### Environment Overrides
 
@@ -280,15 +297,19 @@ All Kilonova state lives cleanly outside your project under `~/.kilonova/` (or `
 
 ```text
 ~/.kilonova/
-├── rooms.json                     # Rooms, project paths, role/permission modes, native session IDs
+├── rooms.json                     # Rooms, project paths, modes, models, providers & session bindings
+├── providers.json                 # Global custom API provider presets (0o600, masked in UI/MCP)
+├── agy-host.json                  # Local Antigravity host connection cache (0o600)
+├── provider-homes/                # Isolated per-provider CLI runtime homes (never touches global login)
 └── rooms/
     └── <roomId>/
-        ├── messages.jsonl         # Persistent conversation, tool, and approval event log
+        ├── messages.jsonl         # Persistent conversation, tool, and approval log (tail-read indexed)
         ├── summary.md             # Collaboration summary
         ├── sync-snapshot.json     # Baseline snapshot for solo-to-group workspace diff sync
         ├── ledger.json            # Layered ledger (decisions, tasks, handoffs, per-client cursors)
         ├── leases.json            # Advisory file leases (with automatic TTL pruning)
-        └── jobs.json              # Persistent semantic worker job history, outputs, and changed files
+        ├── jobs.json              # Persistent semantic worker jobs, cancel state & changed files
+        └── attachments/           # Room-private image attachments
 ```
 
 ### Resume Native Solo CLI Sessions Anytime
@@ -322,7 +343,11 @@ Run `kilonova` to open `http://127.0.0.1:3721` whenever you want a full browser 
 ## Troubleshooting
 
 - **`Authentication required` or expired CLI credentials?**  
-  Kilonova reuses your native CLI authentication directly and never stores API keys. Run `agy` or `codex` in your terminal to sign in once, then retry.
+  By default Kilonova reuses your native CLI authentication directly. Run `agy` or `codex` in your terminal to sign in once, or configure a custom API provider preset in the pane's **Settings** dialog (stored with `0o600` permissions in `~/.kilonova/providers.json`).
+- **How do I quickly diagnose setup or environment issues?**  
+  Run `kilonova doctor` to inspect your Node.js version, CLI binaries, installed plugins/hooks, and `~/.kilonova/` health.
+- **Node.js version & `node:sqlite` support?**  
+  Requires Node.js `>= 22.0.0` (Node 24 LTS recommended). Desktop parent-conversation lookup uses built-in `node:sqlite` when available and gracefully falls back to the local host API on older Node 22 patch releases.
 - **Will installing plugins affect my unrelated solo projects?**  
   **No.** Hooks check `rooms.json` first and immediately exit `0` with empty stdout on any unbound workspace—zero prompts injected, zero tokens spent.
 - **Why are there no Kilonova files inside my project repo?**  
@@ -330,10 +355,14 @@ Run `kilonova` to open `http://127.0.0.1:3721` whenever you want a full browser 
 
 ---
 
-## Development & Testing
+## Development, Security & Contributing
+
+- Release notes: [CHANGELOG.md](./CHANGELOG.md)
+- Security policy: [SECURITY.md](./SECURITY.md)
+- Contributing guide: [CONTRIBUTING.md](./CONTRIBUTING.md)
 
 ```bash
-# Run the full Node.js test suite (adapters, orchestrator, hub, mcp, hooks)
+# Run the full Node.js test suite (concurrency, security, installer, MCP, hooks, providers, adapters)
 npm test
 # or
 node --test test/*.test.js

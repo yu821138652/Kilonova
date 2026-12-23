@@ -12,6 +12,306 @@ import {
   createMcpServer,
 } from '../src/mcp/server.js';
 import { createSharedHub } from '../src/hub.js';
+import { execFile } from 'node:child_process';
+import { promisify } from 'node:util';
+import vm from 'node:vm';
+import { PACKAGE_VERSION } from '../src/version.js';
+
+test('pane switches immediately during polling and ignores superseded replies, including A → B → C → A', async () => {
+  const source = await fs.readFile('public/mcp-app.html', 'utf8');
+  const requests = [];
+  const rooms = ['A', 'B', 'C'].map(id => ({ id, name: id, projectPath: '/' + id }));
+  const dom = { composerInput: { value: 'draft A' }, drawerRename: { classList: { add() {} } } };
+  const ctx = vm.createContext({
+    dom, window: { addEventListener() {} }, document: { hidden: true },
+    autoGrow() {}, renderAll() {}, renderStream() {}, renderPendingImages() {}, showToast() {},
+    sendRequest: (_, params) => new Promise((resolve, reject) => requests.push({ params, resolve, reject })),
+  });
+  const slice = (from, to) => source.slice(source.indexOf(from), source.indexOf(to, source.indexOf(from)));
+  vm.runInContext(slice('const PROTOCOL_VERSION =', 'const dom =') +
+    slice('function extractPayload(', "document.addEventListener('visibilitychange'") + '\nthis.state = state;', ctx);
+  const { state, syncRoom } = ctx;
+  Object.assign(state, { connected: true, rooms, room: rooms[0], roomId: 'A', messages: [{ text: 'old' }],
+    pendingApprovals: [{ id: 1 }], liveStatus: { activeAgents: ['agy'] } });
+  const reply = (index, room, text) => requests[index].resolve({ structuredContent: { room, recentMessages: [{ text }] } });
+  const poll = syncRoom({ silent: true });
+  const b = syncRoom({ roomIdOverride: 'B' });
+  assert.equal(state.roomId, 'B');
+  assert.equal(state.roomLoad, 'loading');
+  assert.equal(state.messages.length + state.pendingApprovals.length + state.liveStatus.activeAgents.length, 0);
+  assert.equal(dom.composerInput.value, '');
+  await syncRoom({ silent: true });
+  const c = syncRoom({ roomIdOverride: 'C' });
+  const a = syncRoom({ roomIdOverride: 'A' });
+  assert.equal(dom.composerInput.value, 'draft A');
+  assert.deepEqual(requests.map(r => r.params.arguments.roomId), ['A', 'B', 'C', 'A']);
+  assert.ok(requests.every(r => r.params.arguments.paneOnly));
+  reply(3, rooms[0], 'new');
+  await a;
+  reply(1, rooms[1], 'stale B');
+  requests[2].reject(new Error('stale C'));
+  reply(0, rooms[0], 'stale A');
+  await Promise.all([poll, b, c]);
+  assert.equal(state.roomId, 'A');
+  assert.equal(state.messages[0].text, 'new');
+  const failed = syncRoom({ roomIdOverride: 'C' });
+  requests[4].reject(new Error('offline'));
+  await failed;
+  assert.equal(state.roomLoad, 'error');
+  const retry = syncRoom();
+  reply(5, rooms[2], 'recovered');
+  await retry;
+  assert.equal(state.roomLoad, '');
+  assert.equal(state.messages[0].text, 'recovered');
+});
+
+test('paneOnly returns dialogue without waiting for probes, scanning workspace or advancing cursors', { timeout: 5000 }, async t => {
+  const dataDir = await fs.mkdtemp(path.join(os.tmpdir(), 'kilonova-pane-'));
+  const gate = Promise.withResolvers();
+  const hub = createSharedHub({ dataDir });
+  const server = createMcpServer({ hub, detectClisFn: () => gate.promise });
+  t.after(async () => {
+    gate.resolve({});
+    await server.close();
+    await fs.rm(dataDir, { recursive: true, force: true });
+  });
+  await hub.init();
+  const room = await hub.store.createRoom({ projectPath: dataDir, codexProviderId: 'slow' });
+  const text = '长消息'.repeat(2000);
+  await hub.store.appendMessage(room.id, { sender: 'human', target: 'all', text });
+  const before = await hub.store.readLedger(room.id);
+  let probes = 0, contexts = 0, reads = 0;
+  hub.testProvider = () => { probes++; return gate.promise; };
+  hub.getIncrementalContext = () => { contexts++; throw new Error('unexpected context fetch'); };
+  const getMessages = hub.store.getMessages.bind(hub.store);
+  hub.store.getMessages = (...args) => { reads++; return getMessages(...args); };
+  const { structuredContent: data } = await server.executeTool('kilonova_room_sync', {
+    roomId: room.id, paneOnly: true, includeFullMessages: true, caller: 'agy', advanceCursor: true,
+  });
+  assert.equal(data.recentMessages[0].text, text);
+  assert.equal(data.desktopSync.agy.pendingCount, 1);
+  assert.equal(data.desktopSync.codex.pendingCount, 1);
+  assert.equal(data.paneOnly, true);
+  assert.equal(probes, 1);
+  assert.equal(contexts, 0);
+  assert.equal(reads, 2);
+  assert.deepEqual(await hub.store.readLedger(room.id), before);
+});
+
+test('both image composers handle paste, file selection, drop, limits, deletion, lightbox and failed-send rollback', async () => {
+  class Element {
+    constructor() { this.children = []; this.events = {}; this.hidden = true; this.value = ''; this.dataset = {}; this.classes = new Set(); this.classList = { add: (c) => this.classes.add(c), remove: (c) => this.classes.delete(c) }; }
+    append(...children) { this.children.push(...children); }
+    replaceChildren(...children) { this.children = children; }
+    setAttribute(name, value) { this[name] = value; }
+    removeAttribute(name) { delete this[name]; }
+    addEventListener(name, callback) { this.events[name] = callback; }
+    focus() { this.focused = true; }
+    click() { this.clicked = true; this.onclick?.({ target: this }); }
+    contains(other) { return other === this || this.children.includes(other); }
+    closest() { return this.container; }
+    querySelector(selector) { return this.children.find((el) => el.tag === selector); }
+  }
+  for (const file of ['public/app.js', 'public/mcp-app.html']) {
+    const source = await fs.readFile(file, 'utf8');
+    const mcp = file.endsWith('.html');
+    const nodes = Object.fromEntries(['pending-images', 'image-picker', 'btn-add-image', 'image-lightbox'].map((id) => [id, new Element()]));
+    const image = new Element(); image.tag = 'img';
+    const close = new Element(); close.tag = 'button';
+    nodes['image-lightbox'].append(image, close);
+    const input = new Element(); input.container = new Element();
+    const docEvents = {};
+    const notices = [];
+    const state = { activeRoomId: 'room-a', roomId: 'room-a', pendingImages: [], imageReadQueue: Promise.resolve(), submitting: false, connected: true, target: 'agy' };
+    const area = new Element();
+    const dom = { composerInput: input, roomView: area };
+    const win = new Element();
+    const context = vm.createContext({ state, dom, window: win,
+      document: { querySelector: (selector) => selector === '.main-column' && area, getElementById: (id) => nodes[id], createElement: () => new Element(), addEventListener: (event, fn) => { docEvents[event] = fn; } },
+      FileReader: class { readAsDataURL(file) { this.result = 'data:' + file.type + ';base64,YQ=='; this.onload(); } },
+      showToast: (...args) => notices.push(args), autoGrow: () => {}, autoGrowTextarea: () => {},
+      apiFetch: async () => { throw new Error('offline'); }, callTool: async () => { throw new Error('offline'); },
+    });
+    const common = source.slice(source.indexOf('const IMAGE_TYPES ='), source.indexOf(mcp ? 'function renderAttachmentGrid' : 'function renderMessageAttachments'));
+    vm.runInContext(common + '\nbindImageComposer();', context);
+    const fileImage = { name: 'screen.png', type: 'image/png', size: 1 };
+    let prevented = 0;
+    const paste = (text, target = area) => docEvents.paste({ target, clipboardData: { items: [{ kind: 'file', type: 'image/png', getAsFile: () => fileImage }], files: [fileImage], getData: () => text }, preventDefault: () => prevented++ });
+    paste('', { closest: (selector) => selector.includes('input') });
+    await state.imageReadQueue;
+    assert.equal(state.pendingImages.length, 0);
+    assert.equal(prevented, 0);
+    paste(''); await state.imageReadQueue;
+    assert.equal(prevented, 1);
+    assert.equal(state.pendingImages.length, 1, 'items and files must not double count the same clipboard image');
+    paste('accompanying text', input); await state.imageReadQueue;
+    assert.equal(prevented, 1, 'ordinary text paste must remain available');
+    assert.equal(state.pendingImages.length, 2);
+    docEvents.paste({ clipboardData: { items: [], files: [fileImage], getData: () => '' }, preventDefault: () => prevented++ });
+    await state.imageReadQueue;
+    assert.equal(state.pendingImages.length, 3, 'clipboard files fallback must work');
+    nodes['btn-add-image'].onclick(); assert.equal(nodes['image-picker'].clicked, true);
+    nodes['image-picker'].files = [fileImage]; nodes['image-picker'].onchange(); await state.imageReadQueue;
+    assert.equal(state.pendingImages.length, 4);
+    area.events.dragover({ preventDefault() {} }); assert.ok(input.container.classes.has('drag-over'));
+    area.events.drop({ preventDefault() {}, dataTransfer: { files: [fileImage] } }); await state.imageReadQueue;
+    assert.equal(state.pendingImages.length, 5); assert.equal(input.container.classes.has('drag-over'), false);
+    await context.queueImageFiles([{ ...fileImage, type: 'image/svg+xml' }, { ...fileImage, size: 8 * 1024 * 1024 + 1 }, fileImage, fileImage]);
+    assert.equal(state.pendingImages.length, 6); assert.equal(notices.length, 3);
+    nodes['pending-images'].children[0].children[0].onclick();
+    assert.equal(nodes['image-lightbox'].hidden, false); assert.equal(image.src, state.pendingImages[0].dataUrl);
+    docEvents.keydown({ key: 'Escape' }); assert.equal(nodes['image-lightbox'].hidden, true);
+    nodes['pending-images'].children[0].children[1].onclick(); assert.equal(state.pendingImages.length, 5);
+    state.pendingImages = [];
+    let blocked = 0;
+    const drag = { preventDefault() { blocked++; }, dataTransfer: { files: [], items: [] } };
+    win.events.dragover(drag);
+    win.events.drop(drag);
+    assert.equal(blocked, 2);
+    area.events.dragenter(drag);
+    assert.equal(drag.dataTransfer.dropEffect, 'copy');
+    area.events.dragenter(drag);
+    area.events.dragleave();
+    assert.ok(input.container.classes.has('drag-over'));
+    area.events.dragleave();
+    assert.ok(!input.container.classes.has('drag-over'));
+    area.events.drop(drag);
+    assert.match(notices.at(-1)[0], /当前宿主环境限制.*Ctrl\+V/);
+    assert.equal(notices.at(-1)[1], 'warn');
+    drag.dataTransfer.items.push({ kind: 'file', getAsFile: () => ({ ...fileImage, type: '', name: 'file.PNG' }) });
+    area.events.drop(drag);
+    await context.queueImageFiles(['', 'application/octet-stream', 'IMAGE/X-PNG', 'image/jpg'].map(type => ({ ...fileImage, name: 'photo.JPG', type })));
+    context.document.createElement = tag => tag === 'template' ? {
+      content: { querySelectorAll: () => [{ getAttribute: () => 'data:image/gif;base64,YQ==' }] },
+    } : new Element();
+    docEvents.paste({ target: area, clipboardData: { getData: key => key === 'text/html' ? '<img src="data:image/gif;base64,YQ==">' : '' }, preventDefault() {} });
+    await state.imageReadQueue;
+    assert.equal(state.pendingImages.length, 6);
+    ['png', 'jpeg', 'jpeg', 'png', 'jpeg', 'gif'].forEach((ext, i) => {
+      assert.equal(state.pendingImages[i].mimeType, 'image/' + ext);
+      assert.equal(state.pendingImages[i].dataUrl, 'data:image/' + ext + ';base64,YQ==');
+    });
+    state.pendingImages = [];
+    const bmp = { ...fileImage, type: 'image/bmp', name: 'screenshot.bmp' };
+    await context.queueImageFiles([bmp]);
+    assert.match(notices.at(-1)[0], /BMP 转换失败/);
+    context.Image = class { set src(value) { this.onload(); } };
+    context.document.createElement = tag => tag === 'canvas' ? {
+      getContext: () => ({ drawImage() {} }), toDataURL: () => 'data:image/png;base64,Yg==',
+    } : new Element();
+    await context.queueImageFiles([bmp]);
+    assert.equal(state.pendingImages[0].dataUrl, 'data:image/png;base64,Yg==');
+    assert.equal(state.pendingImages[0].mimeType, 'image/png');
+    assert.equal(state.pendingImages[0].name, 'screenshot.png');
+    state.pendingImages = [];
+    const held = context.queueImageFiles([fileImage]); state.activeRoomId = state.roomId = 'room-b'; await held;
+    assert.equal(state.pendingImages.length, 0, 'a pending read must not carry files into a new room');
+    state.activeRoomId = state.roomId = 'room-a';
+    await context.queueImageFiles([fileImage]);
+    input.value = 'restore me';
+    const start = source.indexOf(mcp ? 'async function sendGoal(mode)' : "async function sendMessage(mode = 'queue')");
+    const end = source.indexOf(mcp ? '      dom.btnSend.addEventListener' : 'async function handleInterrupt()', start);
+    vm.runInContext(source.slice(start, end), context);
+    await (mcp ? context.sendGoal('queue') : context.sendMessage('queue'));
+    assert.equal(input.value, 'restore me'); assert.equal(state.pendingImages.length, 1); assert.equal(state.submitting, false);
+    input.value = '';
+    let sentBody;
+    const attachment = { id: 'att_aabb', fileName: 'att_aabb.png', name: 'screen.png' };
+    context.renderStream = () => {};
+    context.schedulePoll = () => {};
+    context.scrollToBottom = () => {};
+    context.addOrUpdateMessageFromPayload = () => {};
+    context.mergePayload = () => {};
+    state.attachmentCache = new Map();
+    state.attachmentLoading = new Set();
+    state.attachmentFailed = new Set();
+    context.callTool = async (_tool, args) => { sentBody = args; return { userMessage: { attachments: [attachment] } }; };
+    context.apiFetch = async (_url, args) => { sentBody = args.body; return {}; };
+    await (mcp ? context.sendGoal('queue') : context.sendMessage('queue'));
+    assert.equal(sentBody.images.length, 1);
+    assert.equal(mcp ? sentBody.goal : sentBody.text, '');
+    assert.equal(state.pendingImages.length, 0);
+    if (mcp) {
+      assert.ok(state.attachmentCache.has(attachment.id), 'successful send seeds local image cache');
+      state.attachmentCache.clear();
+      let resolveLoad;
+      let loads = 0;
+      context.esc = String;
+      context.callTool = async (_name, args, options) => {
+        loads++;
+        assert.equal(args.action, 'get_attachment'); assert.equal(options.merge, false);
+        return new Promise((resolve) => { resolveLoad = resolve; });
+      };
+      const gridStart = source.indexOf('function renderAttachmentGrid');
+      vm.runInContext(source.slice(gridStart, source.indexOf('bindImageComposer();', gridStart)), context);
+      const oldMessage = { roomId: 'room-a', attachments: [attachment] };
+      context.renderAttachmentGrid(oldMessage); context.renderAttachmentGrid(oldMessage);
+      assert.equal(loads, 1, 'concurrent renders share one attachment load');
+      resolveLoad({ dataUrl: 'data:image/png;base64,YQ==' });
+      await new Promise((resolve) => setImmediate(resolve));
+      assert.match(context.renderAttachmentGrid(oldMessage), /src="data:image\/png;base64,YQ=="/);
+      assert.equal(loads, 1, 'cached history images do not fetch again');
+      const noticesBeforeFailure = notices.length;
+      const missingMessage = { roomId: 'room-a', attachments: [{ id: 'att_missing', name: 'missing.png' }] };
+      context.callTool = async () => { loads++; throw new Error('Attachment not found'); };
+      assert.match(context.renderAttachmentGrid(missingMessage), /图片加载中/);
+      await new Promise((resolve) => setImmediate(resolve));
+      assert.equal(state.attachmentLoading.has('att_missing'), false);
+      assert.equal(state.attachmentFailed.has('att_missing'), true);
+      for (let i = 0; i < 5; i++) assert.match(context.renderAttachmentGrid(missingMessage), /图片加载失败/);
+      assert.equal(loads, 2, 'missing attachment must not retry on subsequent stream renders');
+      assert.equal(notices.length, noticesBeforeFailure + 1, 'a missing attachment emits only one toast');
+      context.callTool = async () => { loads++; return null; };
+      const emptyMessage = { attachments: [{ id: 'att_empty' }] };
+      context.renderAttachmentGrid(emptyMessage);
+      await new Promise((resolve) => setImmediate(resolve));
+      assert.match(context.renderAttachmentGrid(emptyMessage), /图片加载失败/);
+      assert.equal(loads, 3, 'empty attachment responses must also stop retrying');
+      dom.stream = new Element();
+      const previewStart = source.indexOf("dom.stream.addEventListener('click', (ev) => { const button = ev.target.closest('[data-image-id]');");
+      vm.runInContext(source.slice(previewStart, source.indexOf('\n', previewStart)), context);
+      let opened = 0;
+      context.openImage = () => { opened++; };
+      dom.stream.events.click({ target: { closest: () => ({ dataset: { imageId: 'att_missing' } }) } });
+      assert.equal(opened, 0, 'missing cached source cannot open the lightbox');
+      dom.stream.events.click({ target: { closest: () => ({ dataset: { imageId: attachment.id } }) } });
+      assert.equal(opened, 1, 'cached images remain previewable');
+    }
+  }
+});
+
+test('MCP image-only collaboration persists metadata and lazily retrieves room-owned image data', async (t) => {
+  await fs.mkdir(path.resolve('tmp'), { recursive: true });
+  const root = await fs.mkdtemp(path.resolve('tmp/image-mcp-'));
+  const projectPath = path.join(root, 'project');
+  await fs.mkdir(projectPath);
+  await promisify(execFile)('git', ['init'], { cwd: projectPath, windowsHide: true });
+  const projectEntries = await fs.readdir(projectPath);
+  const hub = createSharedHub({ dataDir: path.join(root, 'data'), detectClisFn: async () => ({}), adapterFactories: {
+    agy: createMockAdapterFactory('agy'), codex: createMockAdapterFactory('codex'),
+  } });
+  const server = createMcpServer({ hub, detectClisFn: async () => ({}) });
+  t.after(async () => { await server.close(); await fs.rm(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }); });
+  const { room } = await hub.bindRoom({ projectPath });
+  const data = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+a0f8AAAAASUVORK5CYII=';
+  const sent = await server.executeTool('kilonova_collaborate', { roomId: room.id, target: 'codex', images: [{ name: 'screen.png', mimeType: 'image/png', data }] });
+  const att = sent.structuredContent.userMessage.attachments[0];
+  assert.match(sent.content[0].text, /\*\*Goal\*\*: \[附带 1 张图片\]/);
+  await assert.rejects(server.executeTool('kilonova_room_control', { action: 'invalid' }), /"get_attachment"/);
+  assert.equal(sent.structuredContent.userMessage.text, '');
+  assert.deepEqual(Object.keys(att).sort(), ['id', 'kind', 'name', 'mimeType', 'fileName', 'size', 'createdAt'].sort());
+  assert.ok(sent.structuredContent.recentMessages.some((m) => m.attachments?.[0]?.id === att.id));
+  const refreshed = await server.executeTool('kilonova_room_sync', { roomId: room.id });
+  assert.equal(refreshed.structuredContent.recentMessages.find((m) => m.sender === 'human').attachments[0].id, att.id);
+  const image = await server.executeTool('kilonova_room_control', { action: 'get_attachment', roomId: room.id, attachmentId: att.id });
+  assert.equal(image.structuredContent.dataUrl, `data:image/png;base64,${data}`);
+  assert.equal(image.structuredContent.mimeType, 'image/png');
+  await assert.rejects(server.executeTool('kilonova_room_control', { action: 'get_attachment', roomId: room.id, attachmentId: '../rooms.json' }), /Invalid attachment id/);
+  const { room: other } = await hub.bindRoom({ projectPath, createNew: true });
+  await assert.rejects(server.executeTool('kilonova_room_control', { action: 'get_attachment', roomId: other.id, attachmentId: att.id }), /Attachment not found/);
+  await assert.rejects(server.executeTool('kilonova_collaborate', { roomId: room.id }), /goal or images/);
+  assert.deepEqual(await fs.readdir(projectPath), projectEntries);
+});
 
 function createStdioRpcHarness(serverOptions) {
   const clientToServer = new PassThrough();
@@ -184,7 +484,7 @@ test('MCP server: full stdio NDJSON lifecycle, MCP App metadata, and SharedHub t
     assert.ok(initRes.result.capabilities.tools);
     assert.ok(initRes.result.capabilities.resources);
     assert.equal(initRes.result.serverInfo.name, 'kilonova');
-    assert.equal(initRes.result.serverInfo.version, '1.0.0');
+  assert.equal(initRes.result.serverInfo.version, PACKAGE_VERSION);
 
     harness.notify('notifications/initialized');
     const pingRes = await harness.request('ping');
@@ -825,11 +1125,365 @@ test('MCP server: supports Content-Length framing transparently and returns -326
   });
 
   const payload = JSON.stringify({ jsonrpc: '2.0', id: 42, method: 'unknown/method' });
-  input.write(`Content-Length: ${Buffer.byteLength(payload, 'utf8')}\r\n\r\n${payload}`);
+  const frame = Buffer.from(`Content-Length: ${Buffer.byteLength(payload, 'utf8')}\r\n\r\n${payload}`);
+  for (const byte of frame) input.write(Buffer.from([byte]));
 
   const resp = await received;
   assert.equal(resp.id, 42);
   assert.equal(resp.error.code, -32601);
 
   await server.close();
+});
+
+test('MCP server: kilonova_room_control(action="pick_folder") returns picked path or cancelled cleanly', async () => {
+  const calls = [];
+  let nextResult = { cancelled: false, path: 'G:\\github_programs\\Kilonova' };
+  const server = createMcpServer({
+    pickFolderFn: async (opts) => {
+      calls.push(opts);
+      return nextResult;
+    },
+  });
+
+  const pickedResp = await server.handleMessage({
+    jsonrpc: '2.0',
+    id: 1,
+    method: 'tools/call',
+    params: {
+      name: 'kilonova_room_control',
+      arguments: { action: 'pick_folder', projectPath: 'G:\\github_programs', name: 'Open workspace' },
+    },
+  });
+  assert.equal(pickedResp.result.isError, undefined);
+  assert.equal(pickedResp.result.structuredContent.action, 'pick_folder');
+  assert.equal(pickedResp.result.structuredContent.cancelled, false);
+  assert.equal(pickedResp.result.structuredContent.pickedPath, 'G:\\github_programs\\Kilonova');
+  assert.deepEqual(calls[0], { initialDir: 'G:\\github_programs', title: 'Open workspace' });
+
+  nextResult = { cancelled: true, path: null };
+  const cancelResp = await server.handleMessage({
+    jsonrpc: '2.0',
+    id: 2,
+    method: 'tools/call',
+    params: {
+      name: 'kilonova_room_control',
+      arguments: { action: 'pick_folder' },
+    },
+  });
+  assert.equal(cancelResp.result.isError, undefined);
+  assert.equal(cancelResp.result.structuredContent.cancelled, true);
+  assert.equal(cancelResp.result.structuredContent.pickedPath, null);
+
+  await server.close();
+});
+
+test('MCP server: bind_session enforces unique desktop bindings and rejects ambiguous multi-room writes without roomId', async () => {
+  const tmpBase = await fs.mkdtemp(path.join(os.tmpdir(), 'kilonova-mcp-bind-'));
+  const dataDir = path.join(tmpBase, 'data');
+  const projectDir = path.join(tmpBase, 'multi-room-proj');
+  await fs.mkdir(projectDir, { recursive: true });
+
+  const server = createMcpServer({ dataDir });
+  try {
+    const r1 = await server.handleMessage({
+      jsonrpc: '2.0',
+      id: 1,
+      method: 'tools/call',
+      params: {
+        name: 'kilonova_room_bind',
+        arguments: { projectPath: projectDir, name: 'Topic One', agySessionId: 'conv-topic-1', createNew: true },
+      },
+    });
+    assert.equal(r1.result.isError, undefined);
+    const room1 = r1.result.structuredContent.room;
+    assert.equal(room1.sessions.agy.desktopId, 'conv-topic-1');
+
+    const r2 = await server.handleMessage({
+      jsonrpc: '2.0',
+      id: 2,
+      method: 'tools/call',
+      params: {
+        name: 'kilonova_room_control',
+        arguments: { action: 'create', projectPath: projectDir, name: 'Topic Two', agySessionId: 'conv-topic-2' },
+      },
+    });
+    assert.equal(r2.result.isError, undefined);
+    const room2 = r2.result.structuredContent.room;
+    assert.equal(room2.sessions.agy.desktopId, 'conv-topic-2');
+
+    // Ambiguous update by projectPath without roomId must fail loudly
+    const ambigUpdate = await server.handleMessage({
+      jsonrpc: '2.0',
+      id: 3,
+      method: 'tools/call',
+      params: {
+        name: 'kilonova_room_control',
+        arguments: { action: 'update', projectPath: projectDir, name: 'Should Fail' },
+      },
+    });
+    assert.equal(ambigUpdate.result.isError, true);
+    assert.match(ambigUpdate.result.content[0].text, /Multiple Kilonova rooms match/);
+
+    // Explicit bind_session conflict rejected unless force=true
+    const conflictBind = await server.handleMessage({
+      jsonrpc: '2.0',
+      id: 4,
+      method: 'tools/call',
+      params: {
+        name: 'kilonova_room_control',
+        arguments: { action: 'bind_session', roomId: room2.id, client: 'agy', sessionId: 'conv-topic-1' },
+      },
+    });
+    assert.equal(conflictBind.result.isError, true);
+
+    const forceBind = await server.handleMessage({
+      jsonrpc: '2.0',
+      id: 5,
+      method: 'tools/call',
+      params: {
+        name: 'kilonova_room_control',
+        arguments: { action: 'bind_session', roomId: room2.id, client: 'agy', sessionId: 'conv-topic-1', force: true },
+      },
+    });
+    assert.equal(forceBind.result.isError, undefined);
+    assert.equal(forceBind.result.structuredContent.room.sessions.agy.desktopId, 'conv-topic-1');
+  } finally {
+    await server.close();
+    await fs.rm(tmpBase, { recursive: true, force: true }).catch(() => {});
+  }
+});
+
+test('MCP server: preserves full untruncated long messages and supports targeted interrupt + dual activeMessages', async () => {
+  const tmpBase = await fs.mkdtemp(path.join(os.tmpdir(), 'kilonova-mcp-fullmsg-'));
+  const dataDir = path.join(tmpBase, 'data');
+  const projectDir = path.join(tmpBase, 'proj');
+  await fs.mkdir(projectDir, { recursive: true });
+
+  const longText = `START_HEADER\n${'长消息正文内容。'.repeat(2500)}\nEND_FOOTER_MARKER`;
+  const longThought = `THOUGHT_START\n${'深度思考步骤。'.repeat(1200)}\nTHOUGHT_END`;
+  assert.ok(longText.length > 18000);
+
+  const interruptCalls = [];
+  const hub = createSharedHub({ dataDir });
+  await hub.init();
+  const { room } = await hub.bindRoom({ projectPath: projectDir, name: 'FullMsg Room' });
+  await hub.store.appendMessage(room.id, {
+    sender: 'codex',
+    role: 'implementer',
+    target: 'agy',
+    kind: 'chat',
+    text: longText,
+    thought: longThought,
+  });
+
+  const origGetLive = hub.getLiveRoomState.bind(hub);
+  hub.getLiveRoomState = async (rid, opts) => {
+    const base = await origGetLive(rid, opts);
+    return {
+      ...base,
+      status: {
+        ...base.status,
+        activeAgent: 'agy',
+        activeAgents: ['agy', 'codex'],
+        queueLengths: { agy: 0, codex: 1 },
+      },
+      activeMessage: { id: 'live_agy', sender: 'agy', text: longText, status: 'streaming' },
+      activeMessages: [
+        { id: 'live_agy', sender: 'agy', text: longText, status: 'streaming' },
+        { id: 'live_codex', sender: 'codex', text: 'Codex streaming concurrently', status: 'streaming' },
+      ],
+    };
+  };
+  hub.interruptRoom = async (rid, opts = {}) => {
+    interruptCalls.push({ rid, opts });
+    return { interrupted: true, liveState: null };
+  };
+
+  const server = createMcpServer({ hub });
+  try {
+    const syncRes = await server.handleMessage({
+      jsonrpc: '2.0',
+      id: 1,
+      method: 'tools/call',
+      params: { name: 'kilonova_room_sync', arguments: { roomId: room.id } },
+    });
+    assert.equal(syncRes.result.isError, undefined);
+    const sc = syncRes.result.structuredContent;
+    const storedMsg = sc.recentMessages.find((m) => m.sender === 'codex');
+    assert.equal(storedMsg.text, longText, 'recentMessages text must not be truncated');
+    assert.equal(storedMsg.thought, longThought, 'recentMessages thought must not be truncated');
+    assert.equal(sc.activeMessages.length, 2, 'dual concurrent activeMessages should be exposed');
+    assert.equal(sc.activeMessages[0].text, longText, 'activeMessages text must not be truncated');
+    assert.deepEqual(sc.liveStatus.activeAgents, ['agy', 'codex']);
+
+    const intRes = await server.handleMessage({
+      jsonrpc: '2.0',
+      id: 2,
+      method: 'tools/call',
+      params: {
+        name: 'kilonova_room_control',
+        arguments: { action: 'interrupt', roomId: room.id, target: 'codex' },
+      },
+    });
+    assert.equal(intRes.result.isError, undefined);
+    assert.deepEqual(interruptCalls, [{ rid: room.id, opts: { target: 'codex' } }]);
+    assert.match(intRes.result.structuredContent.notice, /Interrupted Codex/);
+  } finally {
+    await server.close();
+    await hub.dispose();
+    await fs.rm(tmpBase, { recursive: true, force: true }).catch(() => {});
+  }
+});
+
+test('MCP provider CRUD/test masks keys, binds rooms and validates remote model membership', async t => {
+  const rootBase = path.resolve('.work-v120'); await fs.mkdir(rootBase, { recursive: true });
+  const root = await fs.mkdtemp(path.join(rootBase, 'mcp-provider-'));
+  const hub = createSharedHub({ dataDir: path.join(root, 'data'), detectClisFn: async () => ({}) });
+  const server = createMcpServer({ hub, detectClisFn: async () => ({}) });
+  t.after(async () => { await server.close(); await hub.dispose(); await fs.rm(root, { recursive: true, force: true }); });
+  const secret = 'sk-mcp-provider-secret-6543';
+  const save = await server.executeTool('kilonova_room_control', { action: 'save_provider', provider: { agent: 'codex', name: 'test relay', baseUrl: 'http://127.0.0.1:9/v1', apiKey: secret, customModels: ['my-model'] } });
+  assert.equal(JSON.stringify(save).includes(secret), false);
+  const id = save.structuredContent.provider.id;
+  const originalProbe = hub.testProvider.bind(hub);
+  hub.testProvider = (id, options) => originalProbe(id, { ...options, fetchFn: async () => ({ ok: true, json: async () => ({ data: [{ id: 'remote-only' }] }) }) });
+  const tested = await server.executeTool('kilonova_room_control', { action: 'test_provider', providerId: id });
+  assert.equal(tested.structuredContent.providerModels.connected, true);
+  assert.equal(tested.structuredContent.providerModels.modelCount, 1);
+  const bound = await server.executeTool('kilonova_room_bind', { projectPath: root, codexProviderId: id });
+  const roomId = bound.structuredContent.room.id;
+  assert.equal(bound.structuredContent.room.codexProviderId, id);
+  await assert.rejects(server.executeTool('kilonova_room_control', { action: 'update', roomId, codexModel: 'made-up' }));
+  const changed = await server.executeTool('kilonova_room_control', { action: 'update', roomId, codexModel: 'remote-only' });
+  assert.equal(changed.structuredContent.room.codexModel, 'remote-only');
+  const edit = await server.executeTool('kilonova_room_control', { action: 'save_provider', roomId, provider: { id, apiKey: '', name: 'edited' } });
+  assert.equal((await hub.providers.getRaw(id)).apiKey, secret);
+  assert.equal(edit.structuredContent.modelCatalog.codex.models[0].id, 'remote-only');
+  const deleted = await server.executeTool('kilonova_room_control', { action: 'delete_provider', providerId: id, roomId });
+  assert.equal(deleted.structuredContent.room.codexProviderId, null);
+  for (const response of [tested, bound, changed, edit, deleted]) assert.equal(JSON.stringify(response).includes(secret), false);
+  const roomFiles = await fs.readdir(hub.store.getRoomDir(roomId));
+  for (const name of roomFiles) if (name.endsWith('.json') || name.endsWith('.jsonl')) assert.equal((await fs.readFile(path.join(hub.store.getRoomDir(roomId), name), 'utf8')).includes(secret), false);
+});
+
+test('MCP exposes desktopSync status, exports desktop sync markdown without advancing hook cursor, and seeds desktop conversation when requested', async (t) => {
+  const tmpBase = await fs.mkdtemp(path.join(os.tmpdir(), 'kilonova-mcp-desksync-'));
+  const dataDir = path.join(tmpBase, 'data');
+  const projectDir = path.join(tmpBase, 'repo');
+  await fs.mkdir(projectDir, { recursive: true });
+
+  const createdCalls = [];
+  const hub = createSharedHub({
+    dataDir,
+    detectClisFn: async () => ({ agy: { found: true }, codex: { found: true } }),
+    createAgyConversationFn: async (opts) => {
+      createdCalls.push(opts);
+      return { created: true, conversationId: 'conv-seeded-123', projectId: 'proj-1', reason: 'ok' };
+    },
+  });
+  const server = createMcpServer({ hub, detectClisFn: async () => ({ agy: { found: true }, codex: { found: true } }) });
+  t.after(async () => {
+    await server.close();
+    await hub.dispose();
+    await fs.rm(tmpBase, { recursive: true, force: true }).catch(() => {});
+  });
+
+  const { room } = await hub.bindRoom({
+    projectPath: projectDir,
+    name: 'DesktopSyncTest',
+    agyDesktopSessionId: 'conv-orig-1',
+    autoCreateAgyDesktop: false,
+  });
+  // Peer-only solo chat with Codex must NOT count toward AGY desktop sync
+  await hub.store.appendMessage(room.id, { sender: 'human', role: 'human', target: 'codex', kind: 'chat', text: '仅和Codex单聊的私密指令' });
+  await hub.store.appendMessage(room.id, { sender: 'codex', role: 'implementer', target: 'human', kind: 'chat', text: '仅Codex单聊回复' });
+  // Collaboration messages involving AGY DO count toward AGY desktop sync
+  await hub.store.appendMessage(room.id, { sender: 'human', role: 'human', target: 'auto', kind: 'chat', text: '把履带方案统一成每节双驱', meta: { autonomousMission: true } });
+  await hub.store.appendMessage(room.id, { sender: 'codex', role: 'implementer', target: 'agy', kind: 'chat', relayTurn: 1, text: '已完成每节双驱方案与物料表更新' });
+
+  const syncRes = await server.executeTool('kilonova_room_sync', { roomId: room.id, advanceCursor: false, includeFullMessages: true });
+  assert.equal(syncRes.structuredContent.desktopSync.agy.desktopId, 'conv-orig-1');
+  assert.equal(syncRes.structuredContent.desktopSync.agy.pendingCount, 2);
+  assert.equal(syncRes.structuredContent.desktopSync.agy.lastSyncedAt, null);
+
+  const exportRes = await server.executeTool('kilonova_room_control', {
+    action: 'export_desktop_sync',
+    roomId: room.id,
+    client: 'agy',
+  });
+  assert.equal(exportRes.structuredContent.pendingCount, 2);
+  assert.match(exportRes.structuredContent.markdown, /把履带方案统一成每节双驱/);
+  assert.match(exportRes.structuredContent.markdown, /已完成每节双驱方案与物料表更新/);
+  assert.doesNotMatch(exportRes.structuredContent.markdown, /仅和Codex单聊的私密指令/);
+  assert.doesNotMatch(exportRes.structuredContent.markdown, /仅Codex单聊回复/);
+  const diskMd = await fs.readFile(exportRes.structuredContent.syncFile, 'utf8');
+  assert.match(diskMd, /已完成每节双驱方案与物料表更新/);
+
+  // Exporting sync markdown must NOT advance desktopCursors
+  const afterExport = await hub.getDesktopSyncStatus(room.id);
+  assert.equal(afterExport.agy.pendingCount, 2);
+  assert.equal(afterExport.agy.syncFileExists, true);
+
+  // Explicit continue-in-desktop with seedPrompt=true passes synced context to CreateConversation
+  const seedRes = await server.executeTool('kilonova_room_control', {
+    action: 'create_desktop_conversation',
+    roomId: room.id,
+    force: true,
+    seedPrompt: true,
+  });
+  assert.equal(seedRes.structuredContent.desktopConversation.created, true);
+  assert.equal(seedRes.structuredContent.desktopConversation.conversationId, 'conv-seeded-123');
+  assert.equal(createdCalls.length, 1);
+  assert.match(createdCalls[0].prompt || '', /已完成每节双驱方案与物料表更新/);
+  assert.match(createdCalls[0].prompt || '', /desktop-sync-agy\.md/);
+});
+
+test('pane pages isolate live turns, summarize peer activity and load older records without probes', async t => {
+  const dataDir = await fs.mkdtemp(path.join(os.tmpdir(), 'kn-pane-pages-'));
+  const hub = createSharedHub({ dataDir });
+  const server = createMcpServer({ hub, detectClisFn: async () => ({}) });
+  t.after(async () => {
+    hub._runningJobs.delete('worker');
+    await server.close();
+    await hub.dispose();
+    await fs.rm(dataDir, { recursive: true, force: true });
+  });
+  await hub.init();
+  const room = await hub.store.createRoom({ projectPath: dataDir });
+  const peer = await hub.store.createRoom({ projectPath: dataDir });
+  const msg = await hub.store.appendMessage(peer.id, { text: 'peer' });
+  await hub.store.updateRoom(peer.id, { name: 'renamed' });
+  const session = await hub.orchestrator.getSession(room.id);
+  const other = await hub.orchestrator.getSession(peer.id);
+  other.getPendingApprovals = () => [{ approvalId: 'q' }];
+  other.getStatus = () => ({ activeAgents: ['agy'] });
+  hub._runningJobs.set('worker', { roomId: peer.id, target: 'codex', job: { status: 'running' } });
+  session.getActiveMessages = () => ['agy', 'codex'].map(sender => ({ id: 'live_' + sender, sender, text: '…' }));
+  const rows = Array.from({ length: 143 }, (_, i) => JSON.stringify({ id: 'm' + i, sender: 'human', text: String(i) }));
+  await fs.writeFile(path.join(hub.store.getRoomDir(room.id), 'messages.jsonl'), rows.join('\n') + '\n');
+  const reads = [];
+  const get = hub.store.getMessages.bind(hub.store);
+  hub.store.getMessages = (id, opts) => { reads.push(id); return get(id, opts); };
+  const { structuredContent: pane } = await server.executeTool('kilonova_room_sync', { roomId: room.id, paneOnly: true });
+  assert.equal(pane.recentMessages.length, 40);
+  assert.equal(pane.recentMessages[0].id, 'm103');
+  assert.equal(pane.activeMessages.length, 2);
+  assert.equal(pane.hasMoreMessages, true);
+  const summary = pane.rooms.find(r => r.id === peer.id);
+  assert.equal(summary.latestMessageId, msg.id);
+  assert.deepEqual(summary.activeAgents, ['agy', 'codex']);
+  assert.equal(summary.busy, true);
+  assert.equal(summary.pendingApprovalsCount, 1);
+  assert.ok(reads.every(id => id === room.id));
+  const args = { action: 'load_messages', roomId: room.id, beforeOffset: pane.historyCursor };
+  hub.getDesktopSyncStatus = () => assert.fail('unexpected sync');
+  hub.listProviders = () => assert.fail('unexpected catalog');
+  const { structuredContent: page } = await server.executeTool('kilonova_room_control', { ...args, limit: 120 });
+  assert.equal(page.messages.length, 100);
+  assert.equal(page.messages.at(-1).id, 'm102');
+  assert.equal(page.roomId, room.id);
+  assert.equal('room' in page, false);
+  const { structuredContent: oldest } = await server.executeTool('kilonova_room_control', { ...args, beforeOffset: page.historyCursor });
+  assert.deepEqual(oldest.messages.map(m => m.id), ['m0', 'm1', 'm2']);
+  assert.equal(oldest.hasMoreMessages, false);
 });

@@ -1,3 +1,4 @@
+import fs from 'node:fs/promises';
 import {
   AGENT_IDS,
   APPROVAL_DECISIONS,
@@ -9,11 +10,12 @@ import {
   terminateChildProcess,
 } from './base.js';
 import { resolveBinaryPath, spawnCliProcess, syncAgyConversationTitle } from '../cli-detect.js';
+import { PACKAGE_VERSION } from '../version.js';
 
 const ACP_PROTOCOL_VERSION = 1;
 const CLIENT_INFO = {
   name: 'kilonova',
-  version: '0.1.0',
+  version: PACKAGE_VERSION,
 };
 
 function isAuthError(err) {
@@ -133,6 +135,9 @@ export class AgyAdapter extends BaseAgentAdapter {
       permissionMode: options.permissionMode ?? PERMISSION_MODES.SANDBOX_APPROVE,
     });
 
+    this.extraArgs = options.extraArgs || [];
+    this.apiProvider = options.apiProvider === true;
+    this.providerModels = options.providerModels || [];
     this.process = null;
     this.rpc = null;
     this.serverInfo = null;
@@ -146,6 +151,9 @@ export class AgyAdapter extends BaseAgentAdapter {
     this._availableModels = [];
     this._currentModelId = null;
     this._configOptions = [];
+    this._effortError = null;
+    this._defaultEffort = null;
+    this._appliedEffort = null;
     this._activeTurn = null;
     this._pendingApprovals = new Map();
     this._stderrBuffer = '';
@@ -155,7 +163,7 @@ export class AgyAdapter extends BaseAgentAdapter {
   _buildCliArgs() {
     // Persistent bidirectional ACP stdio server; native plugins, MCP servers,
     // skills, and rules remain enabled by default (--include-default-customizations=true).
-    const args = ['acp', '--stdio'];
+    const args = ['acp', '--stdio', ...this.extraArgs];
     if (this.permissionMode === PERMISSION_MODES.FULL_AUTO) {
       args.push('--dangerously-skip-permissions');
     } else {
@@ -170,7 +178,7 @@ export class AgyAdapter extends BaseAgentAdapter {
     }
 
     this._disposed = false;
-    this.binaryPath = await resolveBinaryPath('agy', this.binaryPath, { env: this.env || process.env });
+    this.binaryPath = await resolveBinaryPath('agy', this.binaryPath, { env: this.apiProvider ? process.env : (this.env || process.env) });
 
     const args = this._buildCliArgs();
     this._spawnedPermissionMode = this.permissionMode;
@@ -289,34 +297,52 @@ export class AgyAdapter extends BaseAgentAdapter {
         sessRes = await this._createNewSession(rpc);
       }
 
-      const resolvedSessionId = sessRes?.sessionId || this.sessionId || null;
-      this.sessionId = resolvedSessionId;
-      this._availableModes = Array.isArray(sessRes?.modes?.availableModes)
-        ? sessRes.modes.availableModes
-        : [];
-      this._currentAcpModeId = sessRes?.modes?.currentModeId || null;
-      this._availableModels = Array.isArray(sessRes?.models?.availableModels)
-        ? sessRes.models.availableModels
-        : [];
-      this._currentModelId = sessRes?.models?.currentModelId || null;
-      this._configOptions = Array.isArray(sessRes?.configOptions)
-        ? sessRes.configOptions
-        : [];
-
-      await this._applyRoleMode();
-      await this._applyModel();
-      await this._applyReasoningEffort();
-      await this._syncSessionTitle();
-
-      this.ready = true;
-      if (this.sessionId) {
-        this._emitSessionInfo(this.sessionId);
-      }
-      return { sessionId: this.sessionId };
+      return await this._activateSession(sessRes);
     } catch (err) {
       await this.dispose();
       throw err;
     }
+  }
+
+  async resetSession() {
+    if (this.busy || this._activeTurn) throw new Error('Cannot reset an active turn');
+    if (!this.ready || !this.rpc) {
+      this.sessionId = null;
+      return this.start();
+    }
+    const sessRes = await this._createNewSession(this.rpc);
+    if (!sessRes?.sessionId) throw new Error('Missing new session ID');
+    return this._activateSession(sessRes);
+  }
+
+  async _activateSession(sessRes) {
+    const resolvedSessionId = sessRes?.sessionId || this.sessionId || null;
+    this.sessionId = resolvedSessionId;
+    this._availableModes = Array.isArray(sessRes?.modes?.availableModes)
+      ? sessRes.modes.availableModes
+      : [];
+    this._currentAcpModeId = sessRes?.modes?.currentModeId || null;
+    this._availableModels = Array.isArray(sessRes?.models?.availableModels)
+      ? sessRes.models.availableModels
+      : [];
+    this._currentModelId = sessRes?.models?.currentModelId || null;
+    this._configOptions = Array.isArray(sessRes?.configOptions)
+      ? sessRes.configOptions
+      : [];
+    this._defaultEffort = this._effortOption()?.currentValue ?? null;
+    this._appliedEffort = null;
+    this._effortError = null;
+
+    await this._applyRoleMode();
+    await this._applyModel();
+    await this._applyReasoningEffort();
+    await this._syncSessionTitle();
+
+    this.ready = true;
+    if (this.sessionId) {
+      this._emitSessionInfo(this.sessionId);
+    }
+    return { sessionId: this.sessionId };
   }
 
   async _createNewSession(rpc) {
@@ -381,7 +407,7 @@ export class AgyAdapter extends BaseAgentAdapter {
   }
 
   async _syncSessionTitle() {
-    if (!this.sessionId || !this.roomName) return;
+    if (this.apiProvider || !this.sessionId || !this.roomName) return;
     await syncAgyConversationTitle(this.sessionId, this.roomName, { env: this.env || process.env }).catch(() => {});
   }
 
@@ -391,7 +417,7 @@ export class AgyAdapter extends BaseAgentAdapter {
     const modelConfigOpt = this._configOptions.find(
       (c) => String(c?.category || c?.id || '').toLowerCase() === 'model',
     );
-    const configChoices = Array.isArray(modelConfigOpt?.options) ? modelConfigOpt.options : [];
+    const configChoices = !this.apiProvider && Array.isArray(modelConfigOpt?.options) ? modelConfigOpt.options : [];
     const matchedConfigChoice = configChoices.find(
       (o) => String(o?.value || '').toLowerCase() === targetRaw.toLowerCase(),
     );
@@ -417,15 +443,16 @@ export class AgyAdapter extends BaseAgentAdapter {
     }
 
     let targetModelId = targetRaw;
-    if (this._availableModels.length > 0) {
-      const exact = this._availableModels.find((m) => {
+    const availableModels = this.apiProvider ? this.providerModels : this._availableModels;
+    if (availableModels.length > 0) {
+      const exact = availableModels.find((m) => {
         const id = String(m?.modelId || m?.id || '').trim();
         return id.toLowerCase() === targetModelId.toLowerCase();
       });
       if (!exact) {
         const validList = configChoices.length > 0
           ? configChoices.map((o) => o.value).filter(Boolean).join(', ')
-          : this._availableModels.map((m) => m?.modelId || m?.id).filter(Boolean).join(', ');
+          : availableModels.map((m) => m?.modelId || m?.id).filter(Boolean).join(', ');
         const err = new Error(
           `Antigravity model "${this.model}" is not available on this CLI. Available models: ${validList}`,
         );
@@ -455,35 +482,66 @@ export class AgyAdapter extends BaseAgentAdapter {
     }
   }
 
-  async _applyReasoningEffort() {
-    if (!this.rpc || !this.sessionId || !this.reasoningEffort) return;
-    const effortOpt = this._configOptions.find((c) => {
+  _effortOption() {
+    return this._configOptions.find((c) => {
       const key = `${c?.category || ''} ${c?.id || ''} ${c?.name || ''}`.toLowerCase();
       return /thought_level|effort|thinking|thought/.test(key);
     });
+  }
+
+  async _applyReasoningEffort() {
+    if (!this.rpc || !this.sessionId) return;
+    const effortOpt = this._effortOption();
     const configId = effortOpt?.id || 'thought_level';
+    const choices = (effortOpt?.options || []).flatMap(item => item.options || [item]);
+    const effort = this.reasoningEffort;
+    const value = effort
+      ? choices.find(item => String(item.value).toLowerCase() === effort)?.value ?? effort
+      : this._defaultEffort;
+    this._effortError = null;
+    if (!effort && !this._appliedEffort) return;
     try {
-      await this.rpc.request(
+      if (value == null) throw new Error('ACP did not report the default effort');
+      const result = await this.rpc.request(
         'session/set_config_option',
-        { sessionId: this.sessionId, configId, value: this.reasoningEffort },
+        { sessionId: this.sessionId, configId, value },
         { timeoutMs: 10000 },
       );
+      const reported = result?.configOptions?.find(c => c.id === configId)?.currentValue;
+      if (reported != null && reported !== value) throw new Error(`ACP returned "${reported}"`);
+      if (Array.isArray(result?.configOptions)) this._configOptions = result.configOptions;
+      this._appliedEffort = effort;
     } catch (err) {
+      const key = this.apiProvider && this.env?.GEMINI_API_KEY;
+      const reason = err?.message || 'unsupported';
+      this._effortError = `Antigravity 未能应用思考档位 "${effort || 'default'}"：${key ? reason.split(key).join('[REDACTED]') : reason}`;
       this._emitError({
         turnId: null,
-        message: `Antigravity failed to apply reasoning effort "${this.reasoningEffort}": ${err?.message || 'unsupported'}`,
+        message: this._effortError,
         fatal: false,
       });
     }
   }
 
-  async sendTurn({ turnId, text, systemContext } = {}) {
+  getStatus() {
+    return {
+      ...super.getStatus(),
+      reasoningEffortAccepted: this._appliedEffort,
+      reasoningEffortDefault: this._defaultEffort,
+      reasoningEffortError: this._effortError,
+      reasoningEffortOptions: (this._effortOption()?.options || []).flatMap(item => item.options || [item])
+        .map(item => item.value).filter(value => typeof value === 'string').map(value => value.toLowerCase()),
+    };
+  }
+
+  async sendTurn({ turnId, text, systemContext, attachments = [] } = {}) {
     if (!this.ready || !this.rpc) {
       await this.start();
     }
     if (this.busy || this._activeTurn) {
       throw new Error('AgyAdapter already has an active turn in progress');
     }
+    if (this.apiProvider && this._effortError) throw new Error(this._effortError);
 
     const effectiveTurnId = turnId || `agy_turn_${Date.now()}`;
     const fullText = composeTurnPrompt(text, systemContext);
@@ -498,11 +556,23 @@ export class AgyAdapter extends BaseAgentAdapter {
     this._activeTurn = turnState;
 
     try {
+      const prompt = [{ type: 'text', text: fullText }];
+      if (this.agentCapabilities?.promptCapabilities?.image !== false) {
+        for (const att of attachments) {
+          try {
+            const match = att.dataUrl?.match(/^data:([^;]+);base64,(.+)$/);
+            const data = att.data || match?.[2] || (await fs.readFile(att.path)).toString('base64');
+            prompt.push({ type: 'image', data, mimeType: att.mimeType || match?.[1] });
+          } catch (err) {
+            this._emitError({ turnId: effectiveTurnId, message: `Unable to read image ${att.name || ''}: ${err.message}`, fatal: false });
+          }
+        }
+      }
       const res = await this.rpc.request(
         'session/prompt',
         {
           sessionId: this.sessionId,
-          prompt: [{ type: 'text', text: fullText }],
+          prompt,
         },
         { timeoutMs: 0 },
       );
@@ -618,7 +688,7 @@ export class AgyAdapter extends BaseAgentAdapter {
     if (this.model !== prevModel) {
       await this._applyModel();
     }
-    if (this.reasoningEffort !== prevEffort) {
+    if (this.reasoningEffort !== prevEffort || this.model !== prevModel) {
       await this._applyReasoningEffort();
     }
     if (this.roomName && this.roomName !== prevRoomName) {

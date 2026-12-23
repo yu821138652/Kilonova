@@ -3,6 +3,8 @@ import path from 'node:path';
 import { StringDecoder } from 'node:string_decoder';
 import { fileURLToPath } from 'node:url';
 import { EMPTY_MODEL_CATALOG, detectClis, detectModels } from '../cli-detect.js';
+import { pickFolder } from '../folder-picker.js';
+import { PACKAGE_VERSION } from '../version.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -11,7 +13,7 @@ export const APP_RESOURCE_URI = 'ui://kilonova/room-pane';
 export const APP_MIME_TYPE = 'text/html;profile=mcp-app';
 export const SERVER_INFO = Object.freeze({
   name: 'kilonova',
-  version: '1.0.0',
+  version: PACKAGE_VERSION,
 });
 
 const DEFAULT_PROTOCOL_VERSION = '2025-03-26';
@@ -45,6 +47,15 @@ export const MCP_TOOL_DEFINITIONS = Object.freeze([
         roleMode: { type: 'string', enum: ['split', 'dual-write'] },
         permissionMode: { type: 'string', enum: ['sandbox-approve', 'full-auto'] },
         maxRelayTurns: { type: 'number', description: 'Maximum autonomous relay turns (1-20).' },
+        agySessionId: { type: 'string', description: 'Antigravity desktop conversationId to bind to this room.' },
+        codexSessionId: { type: 'string', description: 'Codex desktop session/thread ID to bind to this room.' },
+        agyDesktopSessionId: { type: 'string', description: 'Explicit alias for Antigravity desktop conversationId.' },
+        codexDesktopSessionId: { type: 'string', description: 'Explicit alias for Codex desktop session/thread ID.' },
+        force: { type: 'boolean', description: 'When true, transfer desktop session binding from another room if already bound.' },
+        provider: { type: 'object', additionalProperties: true },
+        providerId: { type: 'string' },
+        agyProviderId: { type: ['string', 'null'] },
+        codexProviderId: { type: ['string', 'null'] },
         agyModel: { type: 'string' },
         codexModel: { type: 'string' },
         agyEffort: { type: 'string' },
@@ -68,6 +79,7 @@ export const MCP_TOOL_DEFINITIONS = Object.freeze([
         roomId: { type: 'string', description: 'Explicit Kilonova room ID.' },
         caller: { type: 'string', enum: ['agy', 'codex'], description: 'Calling agent whose read cursor is checked/advanced.' },
         includeFullMessages: { type: 'boolean', description: 'Include full message texts instead of shortened previews.' },
+        paneOnly: { type: 'boolean', description: 'Read the live pane without workspace diff, unseen dialogue or cursor changes.' },
         advanceCursor: { type: 'boolean', description: 'Advance caller read cursor after syncing (defaults to true only when caller is explicitly provided).' },
       },
     },
@@ -84,6 +96,9 @@ export const MCP_TOOL_DEFINITIONS = Object.freeze([
         projectPath: { type: 'string', description: 'Project directory path (auto-binds a room if not yet bound).' },
         roomId: { type: 'string', description: 'Explicit Kilonova room ID.' },
         goal: { type: 'string', description: 'Project goal, task specification, or steering instruction.' },
+        images: { type: 'array', maxItems: 6, items: { type: 'object', properties: {
+          name: { type: 'string' }, mimeType: { type: 'string' }, dataUrl: { type: 'string' }, data: { type: 'string' },
+        } } },
         target: {
           type: 'string',
           enum: ['auto', 'agy', 'codex', 'all'],
@@ -92,11 +107,16 @@ export const MCP_TOOL_DEFINITIONS = Object.freeze([
         mode: {
           type: 'string',
           enum: ['queue', 'interrupt'],
-          description: 'queue (run after active turn) or interrupt (immediately abort active turn and steer).',
+          description: 'queue (run after active turn or concurrently on peer channel) or interrupt (immediately abort targeted active turn and steer).',
+        },
+        interruptTarget: {
+          type: 'string',
+          enum: ['all', 'agy', 'codex'],
+          description: 'Optional specific agent to interrupt when mode="interrupt" (defaults to target if busy, else all).',
         },
         maxRelayTurns: { type: 'number', description: 'Optional max autonomous relay rounds for this room.' },
       },
-      required: ['goal'],
+      required: [],
     },
   },
   {
@@ -109,21 +129,37 @@ export const MCP_TOOL_DEFINITIONS = Object.freeze([
       properties: {
         action: {
           type: 'string',
-          enum: ['create', 'update', 'interrupt', 'approve', 'delete', 'restart'],
-          description: 'Room control action to perform (restart reloads CLI auth, live models, and adapters in-place).',
+          enum: ['create', 'update', 'interrupt', 'approve', 'delete', 'restart', 'pick_folder', 'bind_session', 'create_desktop_conversation', 'export_desktop_sync', 'get_attachment', 'load_messages', 'save_provider', 'delete_provider', 'test_provider'],
+          description: 'Room control action to perform (restart reloads CLI auth/models/adapters; pick_folder opens native folder chooser; bind_session binds/unbinds a desktop conversation ID; create_desktop_conversation creates and binds a matching Antigravity Desktop conversation; export_desktop_sync exports/writes desktop sync markdown without advancing desktop hook cursor).',
         },
         roomId: { type: 'string' },
         projectPath: { type: 'string' },
         name: { type: 'string' },
+        client: { type: 'string', enum: ['agy', 'codex'], description: 'Desktop client identity (for action="bind_session" or "export_desktop_sync").' },
+        sessionId: { type: 'string', description: 'Desktop conversation/thread ID to bind, or empty string to unbind (for action="bind_session").' },
+        force: { type: 'boolean', description: 'Transfer desktop session binding from another room if already bound.' },
+        seedPrompt: { type: 'boolean', description: 'When true with create_desktop_conversation, seed the new Antigravity Desktop conversation with the synced Kilonova context.' },
+        agySessionId: { type: 'string', description: 'Antigravity desktop conversationId to bind on room creation.' },
+        codexSessionId: { type: 'string', description: 'Codex desktop session/thread ID to bind on room creation.' },
+        agyDesktopSessionId: { type: 'string' },
+        codexDesktopSessionId: { type: 'string' },
         roleMode: { type: 'string', enum: ['split', 'dual-write'] },
         permissionMode: { type: 'string', enum: ['sandbox-approve', 'full-auto'] },
         maxRelayTurns: { type: 'number' },
+        provider: { type: 'object', additionalProperties: true },
+        providerId: { type: 'string' },
+        agyProviderId: { type: ['string', 'null'] },
+        codexProviderId: { type: ['string', 'null'] },
         agyModel: { type: 'string' },
         codexModel: { type: 'string' },
         agyEffort: { type: 'string' },
         codexEffort: { type: 'string' },
         mirrorDesktopChat: { type: 'boolean', description: 'Mirror direct Antigravity/Codex desktop chats into this room.' },
         language: { type: 'string', enum: ['zh', 'en'], description: 'Preferred dialogue language (zh or en).' },
+        attachmentId: { type: 'string' },
+        beforeOffset: { type: 'integer', minimum: 0, description: 'Exclusive byte cursor returned by the previous message page.' },
+        limit: { type: 'integer', minimum: 1, maximum: 100, default: 40 },
+        target: { type: 'string', enum: ['all', 'agy', 'codex'], description: 'Target agent to interrupt (for action="interrupt", defaults to "all").' },
         approvalId: { type: 'string', description: 'Pending approval ID (for action="approve").' },
         decision: { type: 'string', enum: ['allow', 'deny'], description: 'Approval decision (for action="approve").' },
       },
@@ -306,8 +342,10 @@ function normalizeTools(tools) {
   }));
 }
 
-function normalizeRichMessage(m, { textCap = 4000, thoughtCap = 3000 } = {}) {
+function normalizeRichMessage(m, { textCap = null, thoughtCap = null } = {}) {
   if (!m || typeof m !== 'object') return null;
+  const rawText = String(m.text || '');
+  const rawThought = m.thought ? String(m.thought) : '';
   return {
     id: m.id,
     roomId: m.roomId || null,
@@ -316,9 +354,12 @@ function normalizeRichMessage(m, { textCap = 4000, thoughtCap = 3000 } = {}) {
     role: m.role || null,
     target: m.target ?? null,
     kind: m.kind || 'chat',
-    text: truncateText(m.text || '', textCap),
-    thought: m.thought ? truncateText(m.thought, thoughtCap) : '',
+    text: Number.isFinite(textCap) && textCap > 0 ? truncateText(rawText, textCap) : rawText,
+    thought: rawThought
+      ? (Number.isFinite(thoughtCap) && thoughtCap > 0 ? truncateText(rawThought, thoughtCap) : rawThought)
+      : '',
     tools: normalizeTools(m.tools),
+    attachments: (m.attachments || []).map(({ id, kind, name, mimeType, fileName, size, createdAt }) => ({ id, kind, name, mimeType, fileName, size, createdAt })),
     aborted: Boolean(m.aborted),
     relayTurn: m.relayTurn ?? null,
     status: m.status || null,
@@ -338,8 +379,25 @@ function normalizeLedger(ledger) {
   };
 }
 
+function normalizeRoomSessionsSummary(room) {
+  const s = room?.sessions;
+  return {
+    agy: {
+      desktopId: s?.agy?.desktopId ?? (s ? null : (room?.agySessionId ?? null)),
+      workerId: s?.agy?.workerId ?? null,
+      relayId: s?.agy?.relayId ?? null,
+    },
+    codex: {
+      desktopId: s?.codex?.desktopId ?? (s ? null : (room?.codexSessionId ?? null)),
+      workerId: s?.codex?.workerId ?? null,
+      relayId: s?.codex?.relayId ?? null,
+    },
+  };
+}
+
 function normalizeRoomSummary(room) {
   if (!room || typeof room !== 'object') return null;
+  const sessions = normalizeRoomSessionsSummary(room);
   return {
     id: room.id,
     name: room.name,
@@ -349,6 +407,9 @@ function normalizeRoomSummary(room) {
     maxRelayTurns: Number(room.maxRelayTurns) || 6,
     agySessionId: room.agySessionId ?? null,
     codexSessionId: room.codexSessionId ?? null,
+    sessions,
+    agyProviderId: room.agyProviderId ?? null,
+    codexProviderId: room.codexProviderId ?? null,
     agyModel: room.agyModel ?? null,
     codexModel: room.codexModel ?? null,
     agyEffort: room.agyEffort ?? null,
@@ -391,34 +452,46 @@ function normalizeConflicts(conflicts) {
   }));
 }
 
-function normalizeMessages(messages, includeFull = false, maxCount = 40) {
+function normalizeMessages(messages, includeFull = true, maxCount = 40) {
   if (!Array.isArray(messages)) return [];
-  const textCap = includeFull ? 6000 : 3000;
-  const thoughtCap = includeFull ? 4000 : 2000;
+  // Frontend handles long messages via collapsible folding; preserve full text & thought without artificial caps.
   return messages
     .slice(-maxCount)
-    .map((m) => normalizeRichMessage(m, { textCap, thoughtCap }))
+    .map((m) => normalizeRichMessage(m, { textCap: null, thoughtCap: null }))
     .filter(Boolean);
 }
 
 function normalizeLiveStatus(status, room) {
   if (status && typeof status === 'object') {
+    const activeAgents = Array.isArray(status.activeAgents)
+      ? status.activeAgents.filter((a) => a === 'agy' || a === 'codex')
+      : (status.activeAgent ? [status.activeAgent] : []);
+    const qLengths = status.queueLengths && typeof status.queueLengths === 'object'
+      ? {
+          agy: Number(status.queueLengths.agy) || 0,
+          codex: Number(status.queueLengths.codex) || 0,
+        }
+      : { agy: 0, codex: 0 };
     return {
-      activeAgent: status.activeAgent ?? null,
+      activeAgent: status.activeAgent ?? activeAgents[0] ?? null,
+      activeAgents,
       relayActive: Boolean(status.relayActive),
       turnCount: Number(status.turnCount) || 0,
       maxRelayTurns: Number(status.maxRelayTurns ?? room?.maxRelayTurns) || 6,
-      queueLength: Number(status.queueLength) || 0,
+      queueLength: Number(status.queueLength) || (qLengths.agy + qLengths.codex),
+      queueLengths: qLengths,
       agyStatus: status.agyStatus ?? null,
       codexStatus: status.codexStatus ?? null,
     };
   }
   return {
     activeAgent: null,
+    activeAgents: [],
     relayActive: false,
     turnCount: 0,
     maxRelayTurns: Number(room?.maxRelayTurns) || 6,
     queueLength: 0,
+    queueLengths: { agy: 0, codex: 0 },
     agyStatus: null,
     codexStatus: null,
   };
@@ -463,15 +536,24 @@ function buildPaneStructuredContent({
   job = null,
   unseenMessages = [],
   recentMessages = [],
+  history = null,
   liveStatus = null,
   activeMessage = null,
+  activeMessages = null,
   pendingApprovals = [],
   clis = null,
   modelCatalog = null,
+  desktopSync = null,
   diffSummary = null,
   notice = null,
   includeFullMessages = false,
 }) {
+  const normalizedActiveMessages = Array.isArray(activeMessages)
+    ? activeMessages.map((m) => normalizeRichMessage(m, { textCap: null, thoughtCap: null })).filter(Boolean)
+    : (activeMessage ? [normalizeRichMessage(activeMessage, { textCap: null, thoughtCap: null })].filter(Boolean) : []);
+  const primaryActive = activeMessage
+    ? normalizeRichMessage(activeMessage, { textCap: null, thoughtCap: null })
+    : (normalizedActiveMessages[0] || null);
   return {
     tool,
     room: normalizeRoomSummary(room),
@@ -479,10 +561,19 @@ function buildPaneStructuredContent({
       ? rooms.slice(0, 30).map((r) => ({
           id: r.id,
           name: r.name,
+          busy: Boolean(r.busy),
+          activeAgents: r.activeAgents || [],
+          pendingApprovalsCount: r.pendingApprovalsCount || 0,
+          latestMessageId: r.latestMessageId ?? null,
           projectPath: r.projectPath,
           roleMode: r.roleMode || 'split',
           permissionMode: r.permissionMode || 'sandbox-approve',
           maxRelayTurns: Number(r.maxRelayTurns) || 6,
+          agySessionId: r.agySessionId ?? null,
+          codexSessionId: r.codexSessionId ?? null,
+          sessions: normalizeRoomSessionsSummary(r),
+          agyProviderId: r.agyProviderId ?? null,
+          codexProviderId: r.codexProviderId ?? null,
           agyModel: r.agyModel ?? null,
           codexModel: r.codexModel ?? null,
           agyEffort: r.agyEffort ?? null,
@@ -493,21 +584,23 @@ function buildPaneStructuredContent({
         }))
       : [],
     liveStatus: normalizeLiveStatus(liveStatus, room),
-    activeMessage: activeMessage
-      ? normalizeRichMessage(activeMessage, { textCap: 8000, thoughtCap: 5000 })
-      : null,
+    activeMessage: primaryActive,
+    activeMessages: normalizedActiveMessages,
     pendingApprovals: normalizePendingApprovals(pendingApprovals),
     clis: clis || {
       agy: { found: false, version: null },
       codex: { found: false, version: null },
     },
     modelCatalog: modelCatalog || EMPTY_MODEL_CATALOG,
+    desktopSync: desktopSync || null,
     ledger: normalizeLedger(ledger),
     leases: Array.isArray(leases) ? leases.slice(0, 50) : [],
     conflicts: normalizeConflicts(conflicts),
     jobs: Array.isArray(jobs) ? jobs.slice(0, 20).map((j) => normalizeJobForList(j, 4000)) : [],
     job: job ? normalizeJobForList(job, 40000) : null,
     unseenMessages: normalizeMessages(unseenMessages, includeFullMessages, 25),
+    hasMoreMessages: history?.hasMoreMessages ?? false,
+    historyCursor: history?.historyCursor ?? 0,
     recentMessages: normalizeMessages(recentMessages, includeFullMessages, 40),
     diffSummary: diffSummary || null,
     notice: notice || null,
@@ -607,7 +700,7 @@ async function getRoomById(hub, roomId) {
   return rooms.find((r) => r.id === roomId) || null;
 }
 
-async function resolveRoom(hub, { roomId, projectPath, allowMostRecent = false } = {}) {
+async function resolveRoom(hub, { roomId, projectPath, allowMostRecent = false, allowAmbiguous = false } = {}) {
   if (roomId) {
     const room = await getRoomById(hub, roomId);
     if (!room) {
@@ -617,10 +710,26 @@ async function resolveRoom(hub, { roomId, projectPath, allowMostRecent = false }
   }
 
   if (projectPath && typeof projectPath === 'string' && projectPath.trim()) {
-    const finder = hub.findRoomByPath || hub.findRoomByCwd;
-    if (typeof finder === 'function') {
-      const found = await finder.call(hub, projectPath.trim());
-      if (found) return found;
+    const trimmedPath = projectPath.trim();
+    const multiFinder = hub.findRoomsByPath || hub.store?.findRoomsByPath;
+    if (typeof multiFinder === 'function') {
+      const targetObj = hub.findRoomsByPath ? hub : hub.store;
+      const matches = await multiFinder.call(targetObj, trimmedPath);
+      if (Array.isArray(matches) && matches.length > 0) {
+        if (matches.length > 1 && !allowAmbiguous) {
+          const list = matches.map((r) => `${r.id} (${r.name})`).join(', ');
+          throw new Error(
+            `Multiple Kilonova rooms match "${trimmedPath}": ${list}. Pass an explicit roomId to avoid cross-talk.`,
+          );
+        }
+        return matches[0];
+      }
+    } else {
+      const finder = hub.findRoomByPath || hub.findRoomByCwd;
+      if (typeof finder === 'function') {
+        const found = await finder.call(hub, trimmedPath);
+        if (found) return found;
+      }
     }
     throw new Error(
       `No Kilonova room is bound to "${projectPath}". Call kilonova_room_bind with projectPath first.`,
@@ -664,19 +773,26 @@ async function fetchRoomState(hub, roomId, getCachedClis) {
       ? hub.getLiveRoomState(roomId).catch(() => null)
       : Promise.resolve(null);
 
-  const [ledgerRes, leases, jobs, rooms, liveState, clis] = await Promise.all([
+  const [ledgerRes, leases, jobs, rooms, liveState, clis, desktopSync] = await Promise.all([
     hub.getLedger(roomId),
     hub.listLeases(roomId),
     hub.listJobs(roomId, { limit: 20 }),
     listAllRooms(hub),
     liveStatePromise,
     getCachedClis(),
+    typeof hub.getDesktopSyncStatus === 'function'
+      ? hub.getDesktopSyncStatus(roomId).catch(() => null)
+      : Promise.resolve(null),
   ]);
 
   const ledger = ledgerRes?.ledger || ledgerRes || null;
-  const recentMessages = Array.isArray(liveState?.recentMessages)
-    ? liveState.recentMessages
-    : await readRecentMessages(hub, roomId, 40);
+  const page = !liveState?.recentMessages && hub.store?.getMessagesPage
+    ? await hub.store.getMessagesPage(roomId, { limit: 40 }) : null;
+  const recentMessages = liveState?.recentMessages ?? page?.messages ?? await readRecentMessages(hub, roomId, 40);
+
+  const activeMessages = Array.isArray(liveState?.activeMessages)
+    ? liveState.activeMessages
+    : (liveState?.activeMessage ? [liveState.activeMessage] : []);
 
   return {
     ledger,
@@ -684,10 +800,14 @@ async function fetchRoomState(hub, roomId, getCachedClis) {
     jobs,
     rooms,
     recentMessages,
+    hasMoreMessages: liveState?.hasMoreMessages ?? page?.hasMore ?? false,
+    historyCursor: liveState?.historyCursor ?? page?.nextCursor ?? 0,
     liveStatus: liveState?.status || null,
-    activeMessage: liveState?.activeMessage || null,
+    activeMessage: liveState?.activeMessage || activeMessages[0] || null,
+    activeMessages,
     pendingApprovals: Array.isArray(liveState?.pendingApprovals) ? liveState.pendingApprovals : [],
     clis,
+    desktopSync,
   };
 }
 
@@ -699,6 +819,7 @@ export function createMcpServer({
   hub = null,
   mcpAppHtmlPath = null,
   detectClisFn = null,
+  pickFolderFn = null,
   input = null,
   output = null,
   env = process.env,
@@ -760,9 +881,9 @@ export function createMcpServer({
     return modelCatalogCache;
   }
 
-  function validateModelAgainstCatalog(agent, modelId, effort) {
-    const entry = modelCatalogCache?.[agent];
-    if (!entry || entry.status !== 'ok' || !Array.isArray(entry.models) || entry.models.length === 0) {
+  function validateModelAgainstCatalog(agent, modelId, effort, catalog = modelCatalogCache) {
+    const entry = catalog?.[agent];
+    if (!entry || !['ok', 'configured'].includes(entry.status) || !Array.isArray(entry.models) || entry.models.length === 0) {
       return { modelId, effort };
     }
     let resolvedModel = modelId;
@@ -902,6 +1023,33 @@ export function createMcpServer({
   }
 
   async function executeTool(name, args = {}) {
+    const result = await executeToolInner(name, args);
+    const activeHub = await ensureHub();
+    if (result.structuredContent?.action === 'load_messages') return result;
+    if (result.structuredContent && typeof activeHub.listProviders === 'function') {
+      result.structuredContent.providers = await activeHub.listProviders();
+      let room = result.structuredContent.room;
+      if (!room && args.roomId && ['save_provider', 'delete_provider'].includes(args.action)) {
+        room = await activeHub.store.getRoom(args.roomId);
+        result.structuredContent.room = normalizeRoomSummary(room);
+      }
+      if (room) {
+        const catalog = { ...(result.structuredContent.modelCatalog || modelCatalogCache) };
+        for (const agent of ['agy', 'codex']) if (room[`${agent}ProviderId`] && !room[`${agent}ProviderId`].endsWith('-cli-default')) {
+          const id = room[`${agent}ProviderId`];
+          catalog[agent] = result.structuredContent.paneOnly
+            ? activeHub.getPaneProviderCatalog(id)
+            : await activeHub.testProvider(id, { force: false });
+        }
+        result.structuredContent.modelCatalog = catalog;
+        if (!result.structuredContent.paneOnly && !result.structuredContent.desktopSync && room.id && typeof activeHub.getDesktopSyncStatus === 'function') {
+          result.structuredContent.desktopSync = await activeHub.getDesktopSyncStatus(room.id).catch(() => null);
+        }
+      }
+    }
+    return result;
+  }
+  async function executeToolInner(name, args = {}) {
     const activeHub = await ensureHub();
     const safeArgs = args && typeof args === 'object' ? args : {};
 
@@ -917,6 +1065,13 @@ export function createMcpServer({
         roleMode: safeArgs.roleMode,
         permissionMode: safeArgs.permissionMode,
         maxRelayTurns: safeArgs.maxRelayTurns,
+        agySessionId: safeArgs.agySessionId,
+        codexSessionId: safeArgs.codexSessionId,
+        agyDesktopSessionId: safeArgs.agyDesktopSessionId ?? safeArgs.agySessionId,
+        codexDesktopSessionId: safeArgs.codexDesktopSessionId ?? safeArgs.codexSessionId,
+        force: Boolean(safeArgs.force),
+        agyProviderId: safeArgs.agyProviderId,
+        codexProviderId: safeArgs.codexProviderId,
         agyModel: safeArgs.agyModel,
         codexModel: safeArgs.codexModel,
         agyEffort: safeArgs.agyEffort,
@@ -937,7 +1092,7 @@ export function createMcpServer({
       const structured = buildPaneStructuredContent({
         tool: name,
         room,
-        rooms: state.rooms,
+        rooms: state.rooms, history: state,
         ledger: state.ledger,
         leases: state.leases,
         jobs: state.jobs,
@@ -945,6 +1100,7 @@ export function createMcpServer({
         recentMessages: state.recentMessages,
         liveStatus: state.liveStatus,
         activeMessage: state.activeMessage,
+        activeMessages: state.activeMessages,
         pendingApprovals: state.pendingApprovals,
         clis: state.clis,
         modelCatalog: getCachedModelCatalog(),
@@ -961,6 +1117,7 @@ export function createMcpServer({
     }
 
     if (name === 'kilonova_room_sync') {
+      const paneOnly = safeArgs.paneOnly === true;
       const caller = safeArgs.caller === 'codex' ? 'codex' : 'agy';
       const includeFullMessages = Boolean(safeArgs.includeFullMessages);
       const advanceCursor =
@@ -972,6 +1129,7 @@ export function createMcpServer({
         roomId: safeArgs.roomId,
         projectPath: safeArgs.projectPath,
         allowMostRecent: true,
+        allowAmbiguous: true,
       });
 
       if (!room) {
@@ -990,18 +1148,23 @@ export function createMcpServer({
       }
 
       const [ctx, state] = await Promise.all([
-        activeHub.getIncrementalContext(room.id, caller, {
+        paneOnly ? null : activeHub.getIncrementalContext(room.id, caller, {
           includeFullMessages,
           advanceCursor,
           includeDiff: true,
         }),
-        fetchRoomState(activeHub, room.id, getCachedClis),
+        fetchRoomState(activeHub, room.id, paneOnly ? () => {
+          // CLI version checks can take seconds. Publish the result on the next poll.
+          void getCachedClis();
+          return cliCache;
+        } : getCachedClis),
       ]);
 
       const structured = buildPaneStructuredContent({
         tool: name,
         room,
-        rooms: state.rooms,
+        rooms: state.rooms, history: state,
+        desktopSync: state.desktopSync,
         ledger: state.ledger,
         leases: state.leases,
         jobs: state.jobs,
@@ -1009,6 +1172,7 @@ export function createMcpServer({
         recentMessages: state.recentMessages,
         liveStatus: state.liveStatus,
         activeMessage: state.activeMessage,
+        activeMessages: state.activeMessages,
         pendingApprovals: state.pendingApprovals,
         clis: state.clis,
         modelCatalog: getCachedModelCatalog(),
@@ -1018,6 +1182,12 @@ export function createMcpServer({
           : `Room "${room.name}" is up to date (${state.recentMessages.length} recent message(s)).`,
         includeFullMessages,
       });
+
+      if (paneOnly) {
+        structured.paneOnly = true;
+        structured.notice = null;
+        return { content: [{ type: 'text', text: room.name || room.id }], structuredContent: structured };
+      }
 
       const text =
         typeof ctx?.markdown === 'string' && ctx.markdown.trim()
@@ -1032,8 +1202,9 @@ export function createMcpServer({
 
     if (name === 'kilonova_collaborate') {
       const goal = typeof safeArgs.goal === 'string' ? safeArgs.goal.trim() : '';
-      if (!goal) {
-        throw new Error('kilonova_collaborate requires a non-empty goal.');
+      const images = Array.isArray(safeArgs.images) ? safeArgs.images : [];
+      if (!goal && !images.length) {
+        throw new Error('kilonova_collaborate requires a goal or images.');
       }
       const target = ['auto', 'agy', 'codex', 'all'].includes(safeArgs.target) ? safeArgs.target : 'auto';
       const mode = safeArgs.mode === 'interrupt' ? 'interrupt' : 'queue';
@@ -1042,17 +1213,31 @@ export function createMcpServer({
       if (safeArgs.roomId) {
         room = await resolveRoom(activeHub, { roomId: safeArgs.roomId });
       } else if (safeArgs.projectPath && typeof safeArgs.projectPath === 'string' && safeArgs.projectPath.trim()) {
-        const finder = activeHub.findRoomByPath || activeHub.findRoomByCwd;
-        room = typeof finder === 'function' ? await finder.call(activeHub, safeArgs.projectPath.trim()) : null;
+        const trimmedPath = safeArgs.projectPath.trim();
+        const multiFinder = activeHub.findRoomsByPath || activeHub.store?.findRoomsByPath;
+        if (typeof multiFinder === 'function') {
+          const targetObj = activeHub.findRoomsByPath ? activeHub : activeHub.store;
+          const matches = await multiFinder.call(targetObj, trimmedPath);
+          if (Array.isArray(matches) && matches.length > 1) {
+            const list = matches.map((r) => `${r.id} (${r.name})`).join(', ');
+            throw new Error(
+              `Multiple Kilonova rooms match "${trimmedPath}": ${list}. Pass an explicit roomId to start collaboration.`,
+            );
+          }
+          room = Array.isArray(matches) ? (matches[0] || null) : null;
+        } else {
+          const finder = activeHub.findRoomByPath || activeHub.findRoomByCwd;
+          room = typeof finder === 'function' ? await finder.call(activeHub, trimmedPath) : null;
+        }
         if (!room) {
           const bound = await activeHub.bindRoom({
-            projectPath: safeArgs.projectPath.trim(),
+            projectPath: trimmedPath,
             maxRelayTurns: safeArgs.maxRelayTurns,
           });
           room = bound.room;
         }
       } else {
-        room = await resolveRoom(activeHub, { allowMostRecent: true });
+        throw new Error('kilonova_collaborate requires roomId or projectPath.');
       }
 
       if (!room) {
@@ -1065,10 +1250,15 @@ export function createMcpServer({
         throw new Error('SharedHub.collaborate is not available in this Kilonova runtime.');
       }
 
+      const interruptTarget = ['all', 'agy', 'codex'].includes(safeArgs.interruptTarget)
+        ? safeArgs.interruptTarget
+        : undefined;
       const collabRes = await activeHub.collaborate(room.id, {
         goal,
+        images,
         target,
         mode,
+        interruptTarget,
         maxRelayTurns: safeArgs.maxRelayTurns,
       });
 
@@ -1079,13 +1269,14 @@ export function createMcpServer({
       const structured = buildPaneStructuredContent({
         tool: name,
         room: updatedRoom,
-        rooms: state.rooms,
+        rooms: state.rooms, history: state,
         ledger: state.ledger,
         leases: state.leases,
         jobs: state.jobs,
-        recentMessages: Array.isArray(liveState?.recentMessages) ? liveState.recentMessages : state.recentMessages,
+        recentMessages: state.recentMessages,
         liveStatus: liveState?.status || state.liveStatus,
         activeMessage: liveState?.activeMessage ?? state.activeMessage,
+        activeMessages: Array.isArray(liveState?.activeMessages) ? liveState.activeMessages : state.activeMessages,
         pendingApprovals: Array.isArray(liveState?.pendingApprovals) ? liveState.pendingApprovals : state.pendingApprovals,
         clis: state.clis,
         notice:
@@ -1095,11 +1286,12 @@ export function createMcpServer({
         includeFullMessages: true,
       });
 
+      structured.userMessage = normalizeRichMessage(collabRes?.userMessage);
       const md = [
         `## Kilonova Dual-Star Collaboration Started`,
         `- **Room**: ${updatedRoom.name} (\`${updatedRoom.id}\`)`,
         `- **Target**: \`${target}\` | **Mode**: \`${mode}\` | **Max Relay Turns**: ${updatedRoom.maxRelayTurns || 6}`,
-        `- **Goal**: ${truncateText(goal, 600)}`,
+        `- **Goal**: ${goal ? truncateText(goal, 600) : `[附带 ${images.length} 张图片]`}`,
         ``,
         `Antigravity and Codex are now collaborating autonomously. Open or refresh the **Kilonova Room** pane to watch live streaming, relay handoffs, tool calls, and inline approvals.`,
       ].join('\n');
@@ -1112,8 +1304,193 @@ export function createMcpServer({
 
     if (name === 'kilonova_room_control') {
       const action = safeArgs.action;
-      if (!['create', 'update', 'interrupt', 'approve', 'delete', 'restart'].includes(action)) {
-        throw new Error('kilonova_room_control requires action: "create" | "update" | "interrupt" | "approve" | "delete" | "restart".');
+      if (['save_provider', 'delete_provider', 'test_provider'].includes(action)) {
+        let provider = null, providerModels = null;
+        if (action === 'save_provider') provider = await activeHub.saveProvider(safeArgs.provider || {});
+        if (action === 'delete_provider') await activeHub.deleteProvider(safeArgs.providerId);
+        if (action === 'test_provider') providerModels = await activeHub.testProvider(safeArgs.providerId);
+        return { content: [{ type: 'text', text: action === 'test_provider' ? `连接状态：${providerModels.status}；模型数：${providerModels.models.length}` : 'API 来源预设已更新' }], structuredContent: { tool: name, action, provider, providerModels, providers: await activeHub.listProviders() } };
+      }
+      if (action === 'load_messages') {
+        if (!safeArgs.roomId) throw new Error('load_messages requires roomId');
+        const room = await resolveRoom(activeHub, { roomId: safeArgs.roomId });
+        const { beforeOffset = null, limit = 40 } = safeArgs;
+        if (beforeOffset !== null && !Number.isSafeInteger(beforeOffset)) throw new Error('Invalid beforeOffset');
+        if (!Number.isInteger(limit) || limit < 1) throw new Error('Invalid limit');
+        const page = await activeHub.store.getMessagesPage(room.id, { beforeOffset, limit: Math.min(limit, 100) });
+        return {
+          content: [{ type: 'text', text: String(page.messages.length) + ' messages' }],
+          structuredContent: {
+            tool: name, action, roomId: room.id, messages: normalizeMessages(page.messages, true, 100),
+            hasMoreMessages: page.hasMore, historyCursor: page.nextCursor,
+          },
+        };
+      }
+      if (action === 'get_attachment') {
+        const room = await resolveRoom(activeHub, { roomId: safeArgs.roomId, projectPath: safeArgs.projectPath });
+        const att = await activeHub.store.readAttachment(room.id, safeArgs.attachmentId);
+        if (!att) throw new Error('Attachment not found');
+        return { content: [{ type: 'text', text: `Image ${att.fileName}` }], structuredContent: {
+          tool: name, action, attachmentId: att.id, fileName: att.fileName, mimeType: att.mimeType, size: att.size,
+          dataUrl: `data:${att.mimeType};base64,${att.buffer.toString('base64')}`,
+        } };
+      }
+      if (action === 'export_desktop_sync') {
+        const client = safeArgs.client === 'codex' ? 'codex' : 'agy';
+        const room = await resolveRoom(activeHub, {
+          roomId: safeArgs.roomId,
+          projectPath: safeArgs.projectPath,
+          allowMostRecent: true,
+          allowAmbiguous: true,
+        });
+        if (!room) {
+          throw new Error('No Kilonova room found to export desktop sync.');
+        }
+        if (typeof activeHub.buildDesktopSyncMarkdown !== 'function') {
+          throw new Error('Desktop sync export is not supported by the active hub.');
+        }
+        const exported = await activeHub.buildDesktopSyncMarkdown(room.id, client, { writeFile: true });
+        return {
+          content: [{
+            type: 'text',
+            text: `已导出「${room.name}」的 ${client === 'agy' ? 'Antigravity' : 'Codex'} 桌面同步摘要（待同步 ${exported.pendingCount} 条对话），文件：\`${exported.syncFile}\``,
+          }],
+          structuredContent: {
+            tool: name,
+            action,
+            ...exported,
+          },
+        };
+      }
+      if (!['create', 'update', 'interrupt', 'approve', 'delete', 'restart', 'pick_folder', 'bind_session', 'create_desktop_conversation', 'export_desktop_sync', 'get_attachment', 'load_messages', 'save_provider', 'delete_provider', 'test_provider'].includes(action)) {
+        throw new Error('kilonova_room_control requires action: "create" | "update" | "interrupt" | "approve" | "delete" | "restart" | "pick_folder" | "bind_session" | "create_desktop_conversation" | "export_desktop_sync" | "get_attachment" | "load_messages".');
+      }
+
+      if (action === 'create_desktop_conversation') {
+        const room = await resolveRoom(activeHub, {
+          roomId: safeArgs.roomId,
+          projectPath: safeArgs.projectPath,
+          allowMostRecent: false,
+          allowAmbiguous: false,
+        });
+        if (typeof activeHub.ensureAgyDesktopConversation !== 'function') {
+          throw new Error('Desktop conversation creation is not supported by the active hub.');
+        }
+        const res = await activeHub.ensureAgyDesktopConversation(room.id, {
+          forceCreate: Boolean(safeArgs.force),
+          seedPrompt: Boolean(safeArgs.seedPrompt),
+        });
+        const updatedRoom = res?.room || room;
+        const state = await fetchRoomState(activeHub, updatedRoom.id, getCachedClis);
+        const notice = res.created
+          ? `Created Antigravity Desktop conversation "${updatedRoom.name}" (${res.conversationId}) and bound it to this room.`
+          : (res.reason === 'already-bound'
+            ? `Room "${updatedRoom.name}" is already bound to Antigravity Desktop conversation (${res.conversationId}).`
+            : `Could not create Antigravity Desktop conversation (${res.reason}).`);
+        const structured = buildPaneStructuredContent({
+          tool: name,
+          room: updatedRoom,
+          rooms: state.rooms, history: state,
+          ledger: state.ledger,
+          leases: state.leases,
+          jobs: state.jobs,
+          recentMessages: state.recentMessages,
+          liveStatus: state.liveStatus,
+          activeMessage: state.activeMessage,
+          activeMessages: state.activeMessages,
+          pendingApprovals: state.pendingApprovals,
+          clis: state.clis,
+          modelCatalog: getCachedModelCatalog(),
+          notice,
+          includeFullMessages: true,
+        });
+        structured.desktopConversation = {
+          created: Boolean(res.created),
+          conversationId: res.conversationId || null,
+          reason: res.reason || null,
+        };
+        return {
+          content: [{ type: 'text', text: notice }],
+          structuredContent: structured,
+        };
+      }
+
+      if (action === 'bind_session') {
+        const client = safeArgs.client === 'codex' ? 'codex' : (safeArgs.client === 'agy' ? 'agy' : null);
+        if (!client) {
+          throw new Error('kilonova_room_control(action="bind_session") requires client ("agy" or "codex").');
+        }
+        const room = await resolveRoom(activeHub, {
+          roomId: safeArgs.roomId,
+          projectPath: safeArgs.projectPath,
+          allowMostRecent: false,
+          allowAmbiguous: false,
+        });
+        const rawSid = safeArgs.sessionId !== undefined
+          ? safeArgs.sessionId
+          : (client === 'agy'
+            ? (safeArgs.agyDesktopSessionId ?? safeArgs.agySessionId)
+            : (safeArgs.codexDesktopSessionId ?? safeArgs.codexSessionId));
+        const normalizedSid = rawSid === null || rawSid === undefined || String(rawSid).trim() === ''
+          ? null
+          : String(rawSid).trim();
+        const binder = activeHub.bindDesktopSession || activeHub.store?.bindDesktopSession;
+        if (typeof binder !== 'function') {
+          throw new Error('Desktop session binding is not supported by the active hub.');
+        }
+        const targetObj = activeHub.bindDesktopSession ? activeHub : activeHub.store;
+        const updatedRoom = await binder.call(targetObj, room.id, client, normalizedSid, {
+          force: Boolean(safeArgs.force),
+        });
+        const state = await fetchRoomState(activeHub, updatedRoom.id, getCachedClis);
+        const notice = normalizedSid
+          ? `Bound ${client} desktop session "${normalizedSid}" to room "${updatedRoom.name}".`
+          : `Unbound ${client} desktop session from room "${updatedRoom.name}".`;
+        const structured = buildPaneStructuredContent({
+          tool: name,
+          room: updatedRoom,
+          rooms: state.rooms, history: state,
+          ledger: state.ledger,
+          leases: state.leases,
+          jobs: state.jobs,
+          recentMessages: state.recentMessages,
+          liveStatus: state.liveStatus,
+          activeMessage: state.activeMessage,
+          activeMessages: state.activeMessages,
+          pendingApprovals: state.pendingApprovals,
+          clis: state.clis,
+          modelCatalog: getCachedModelCatalog(),
+          notice,
+          includeFullMessages: true,
+        });
+        return {
+          content: [{ type: 'text', text: notice }],
+          structuredContent: structured,
+        };
+      }
+
+      if (action === 'pick_folder') {
+        const picker = typeof pickFolderFn === 'function' ? pickFolderFn : pickFolder;
+        const picked = await picker({
+          initialDir: typeof safeArgs.projectPath === 'string' ? safeArgs.projectPath : '',
+          title: typeof safeArgs.name === 'string' && safeArgs.name.trim() ? safeArgs.name.trim() : '选择项目文件夹',
+        });
+        const cancelled = Boolean(picked?.cancelled || !picked?.path);
+        const pickedPath = cancelled ? null : String(picked.path);
+        return {
+          content: [
+            {
+              type: 'text',
+              text: cancelled ? '已取消选择文件夹。' : `已选择文件夹：${pickedPath}`,
+            },
+          ],
+          structuredContent: {
+            tool: name,
+            action: 'pick_folder',
+            cancelled,
+            pickedPath,
+          },
+        };
       }
 
       if (action === 'restart') {
@@ -1160,13 +1537,14 @@ export function createMcpServer({
         const structured = buildPaneStructuredContent({
           tool: name,
           room,
-          rooms: state.rooms,
+          rooms: state.rooms, history: state,
           ledger: state.ledger,
           leases: state.leases,
           jobs: state.jobs,
           recentMessages: state.recentMessages,
           liveStatus: state.liveStatus,
           activeMessage: state.activeMessage,
+          activeMessages: state.activeMessages,
           pendingApprovals: state.pendingApprovals,
           clis,
           modelCatalog: freshCatalog,
@@ -1190,31 +1568,43 @@ export function createMcpServer({
           roleMode: safeArgs.roleMode,
           permissionMode: safeArgs.permissionMode,
           maxRelayTurns: safeArgs.maxRelayTurns,
-          agyModel: safeArgs.agyModel,
+          agySessionId: safeArgs.agySessionId,
+          codexSessionId: safeArgs.codexSessionId,
+          agyDesktopSessionId: safeArgs.agyDesktopSessionId ?? safeArgs.agySessionId,
+          codexDesktopSessionId: safeArgs.codexDesktopSessionId ?? safeArgs.codexSessionId,
+          force: Boolean(safeArgs.force),
+          agyProviderId: safeArgs.agyProviderId,
+        codexProviderId: safeArgs.codexProviderId,
+        agyModel: safeArgs.agyModel,
           codexModel: safeArgs.codexModel,
           agyEffort: safeArgs.agyEffort,
           codexEffort: safeArgs.codexEffort,
           mirrorDesktopChat: safeArgs.mirrorDesktopChat,
           language: safeArgs.language,
           createNew: true,
+          autoCreateAgyDesktop: !safeArgs.agySessionId && !safeArgs.agyDesktopSessionId,
         });
         const room = bound.room;
         const state = await fetchRoomState(activeHub, room.id, getCachedClis);
+        const agyNote = bound.agyDesktopCreation?.created
+          ? ' (已同步创建同名 Antigravity 桌面对话)'
+          : '';
         const structured = buildPaneStructuredContent({
           tool: name,
           room,
-          rooms: state.rooms,
+          rooms: state.rooms, history: state,
           ledger: state.ledger,
           leases: state.leases,
           jobs: state.jobs,
           recentMessages: state.recentMessages,
           liveStatus: state.liveStatus,
           activeMessage: state.activeMessage,
+          activeMessages: state.activeMessages,
           pendingApprovals: state.pendingApprovals,
           clis: state.clis,
           modelCatalog: getCachedModelCatalog(),
           notice: bound.created
-            ? `Created room "${room.name}".`
+            ? `Created room "${room.name}"${agyNote}.`
             : `Room "${room.name}" already bound for this project.`,
           includeFullMessages: true,
         });
@@ -1228,12 +1618,20 @@ export function createMcpServer({
         const room = await resolveRoom(activeHub, {
           roomId: safeArgs.roomId,
           projectPath: safeArgs.projectPath,
-          allowMostRecent: true,
+          allowMostRecent: false,
+          allowAmbiguous: false,
         });
         if (!room) {
           throw new Error('No Kilonova room found to update.');
         }
         const patch = {};
+        const roomCatalog = { ...modelCatalogCache };
+        for (const agent of ['agy', 'codex']) {
+          const field = `${agent}ProviderId`;
+          if (safeArgs[field] !== undefined) patch[field] = safeArgs[field];
+          const id = safeArgs[field] !== undefined ? safeArgs[field] : room[field];
+          if (id && !id.endsWith('-cli-default')) roomCatalog[agent] = await activeHub.testProvider(id, { force: false });
+        }
         if (safeArgs.name !== undefined) patch.name = safeArgs.name;
         if (safeArgs.roleMode !== undefined) patch.roleMode = safeArgs.roleMode;
         if (safeArgs.permissionMode !== undefined) patch.permissionMode = safeArgs.permissionMode;
@@ -1243,6 +1641,7 @@ export function createMcpServer({
             'agy',
             safeArgs.agyModel !== undefined ? safeArgs.agyModel : room.agyModel,
             safeArgs.agyEffort !== undefined ? safeArgs.agyEffort : undefined,
+            roomCatalog,
           );
           if (safeArgs.agyModel !== undefined) patch.agyModel = v.modelId;
           if (safeArgs.agyEffort !== undefined) patch.agyEffort = v.effort;
@@ -1252,6 +1651,7 @@ export function createMcpServer({
             'codex',
             safeArgs.codexModel !== undefined ? safeArgs.codexModel : room.codexModel,
             safeArgs.codexEffort !== undefined ? safeArgs.codexEffort : undefined,
+            roomCatalog,
           );
           if (safeArgs.codexModel !== undefined) patch.codexModel = v.modelId;
           if (safeArgs.codexEffort !== undefined) patch.codexEffort = v.effort;
@@ -1265,24 +1665,30 @@ export function createMcpServer({
             : { room: await activeHub.store.updateRoom(room.id, patch), liveState: null };
 
         const updatedRoom = updateRes?.room || room;
+        const titleSync = updateRes?.titleSync || null;
         const state = await fetchRoomState(activeHub, updatedRoom.id, getCachedClis);
         const liveState = updateRes?.liveState || null;
+        const syncSummary = titleSync
+          ? ` · titleSync(agy:${titleSync.agy}, codex:${titleSync.codex})`
+          : '';
         const structured = buildPaneStructuredContent({
           tool: name,
           room: updatedRoom,
-          rooms: state.rooms,
+          rooms: state.rooms, history: state,
           ledger: state.ledger,
           leases: state.leases,
           jobs: state.jobs,
-          recentMessages: Array.isArray(liveState?.recentMessages) ? liveState.recentMessages : state.recentMessages,
+          recentMessages: state.recentMessages,
           liveStatus: liveState?.status || state.liveStatus,
           activeMessage: liveState?.activeMessage ?? state.activeMessage,
+          activeMessages: Array.isArray(liveState?.activeMessages) ? liveState.activeMessages : state.activeMessages,
           pendingApprovals: Array.isArray(liveState?.pendingApprovals) ? liveState.pendingApprovals : state.pendingApprovals,
           clis: state.clis,
           modelCatalog: getCachedModelCatalog(),
-          notice: `Updated room "${updatedRoom.name}" (${updatedRoom.roleMode} · ${updatedRoom.permissionMode} · max ${updatedRoom.maxRelayTurns} turns).`,
+          notice: `Updated room "${updatedRoom.name}" (${updatedRoom.roleMode} · ${updatedRoom.permissionMode} · max ${updatedRoom.maxRelayTurns} turns${syncSummary}).`,
           includeFullMessages: true,
         });
+        if (titleSync) structured.titleSync = titleSync;
         return {
           content: [{ type: 'text', text: renderRoomOverviewMarkdown(structured, `## Room Updated`) }],
           structuredContent: structured,
@@ -1293,31 +1699,35 @@ export function createMcpServer({
         const room = await resolveRoom(activeHub, {
           roomId: safeArgs.roomId,
           projectPath: safeArgs.projectPath,
-          allowMostRecent: true,
+          allowMostRecent: false,
+          allowAmbiguous: false,
         });
         if (!room) {
           throw new Error('No Kilonova room found to interrupt.');
         }
+        const interruptTarget = ['agy', 'codex', 'all'].includes(safeArgs.target) ? safeArgs.target : 'all';
         const intRes =
           typeof activeHub.interruptRoom === 'function'
-            ? await activeHub.interruptRoom(room.id)
+            ? await activeHub.interruptRoom(room.id, { target: interruptTarget })
             : { interrupted: true, liveState: null };
 
         const state = await fetchRoomState(activeHub, room.id, getCachedClis);
         const liveState = intRes?.liveState || null;
+        const targetLabel = interruptTarget === 'agy' ? 'Antigravity' : interruptTarget === 'codex' ? 'Codex' : 'active collaboration';
         const structured = buildPaneStructuredContent({
           tool: name,
           room,
-          rooms: state.rooms,
+          rooms: state.rooms, history: state,
           ledger: state.ledger,
           leases: state.leases,
           jobs: state.jobs,
-          recentMessages: Array.isArray(liveState?.recentMessages) ? liveState.recentMessages : state.recentMessages,
+          recentMessages: state.recentMessages,
           liveStatus: liveState?.status || state.liveStatus,
           activeMessage: liveState?.activeMessage ?? state.activeMessage,
+          activeMessages: Array.isArray(liveState?.activeMessages) ? liveState.activeMessages : state.activeMessages,
           pendingApprovals: Array.isArray(liveState?.pendingApprovals) ? liveState.pendingApprovals : state.pendingApprovals,
           clis: state.clis,
-          notice: `Interrupted active collaboration in "${room.name}".`,
+          notice: `Interrupted ${targetLabel} in "${room.name}".`,
           includeFullMessages: true,
         });
         return {
@@ -1338,7 +1748,8 @@ export function createMcpServer({
         const room = await resolveRoom(activeHub, {
           roomId: safeArgs.roomId,
           projectPath: safeArgs.projectPath,
-          allowMostRecent: true,
+          allowMostRecent: false,
+          allowAmbiguous: false,
         });
         if (!room) {
           throw new Error('No Kilonova room found for approval resolution.');
@@ -1349,13 +1760,14 @@ export function createMcpServer({
         const structured = buildPaneStructuredContent({
           tool: name,
           room,
-          rooms: state.rooms,
+          rooms: state.rooms, history: state,
           ledger: state.ledger,
           leases: state.leases,
           jobs: state.jobs,
-          recentMessages: Array.isArray(liveState?.recentMessages) ? liveState.recentMessages : state.recentMessages,
+          recentMessages: state.recentMessages,
           liveStatus: liveState?.status || state.liveStatus,
           activeMessage: liveState?.activeMessage ?? state.activeMessage,
+          activeMessages: Array.isArray(liveState?.activeMessages) ? liveState.activeMessages : state.activeMessages,
           pendingApprovals: Array.isArray(liveState?.pendingApprovals) ? liveState.pendingApprovals : state.pendingApprovals,
           clis: state.clis,
           notice: `Approval "${approvalId}" resolved as "${decision}".`,
@@ -1390,7 +1802,7 @@ export function createMcpServer({
           });
           return {
             content: [{ type: 'text', text: structured.notice }],
-            structuredContent: structured,
+            structuredContent: { ...structured, action, deletedRoomId: room.id },
           };
         }
 
@@ -1398,18 +1810,21 @@ export function createMcpServer({
         const structured = buildPaneStructuredContent({
           tool: name,
           room: nextRoom,
-          rooms: state.rooms,
+          rooms: state.rooms, history: state,
           ledger: state.ledger,
           leases: state.leases,
           jobs: state.jobs,
           recentMessages: state.recentMessages,
           liveStatus: state.liveStatus,
           activeMessage: state.activeMessage,
+          activeMessages: state.activeMessages,
           pendingApprovals: state.pendingApprovals,
           clis: state.clis,
           notice: `Deleted room "${room.name}". Switched to "${nextRoom.name}".`,
           includeFullMessages: true,
         });
+        structured.action = action;
+        structured.deletedRoomId = room.id;
         return {
           content: [{ type: 'text', text: structured.notice }],
           structuredContent: structured,
@@ -1446,13 +1861,14 @@ export function createMcpServer({
       const structured = buildPaneStructuredContent({
         tool: name,
         room,
-        rooms: state.rooms,
+        rooms: state.rooms, history: state,
         ledger: res?.ledger || state.ledger,
         leases: state.leases,
         jobs: state.jobs,
         recentMessages: state.recentMessages,
         liveStatus: state.liveStatus,
         activeMessage: state.activeMessage,
+        activeMessages: state.activeMessages,
         pendingApprovals: state.pendingApprovals,
         clis: state.clis,
         notice: `Recorded handoff ${res?.handoff?.id || ''} from ${from}${safeArgs.to ? ` to ${safeArgs.to}` : ''}.`.trim(),
@@ -1518,7 +1934,7 @@ export function createMcpServer({
       const structured = buildPaneStructuredContent({
         tool: name,
         room,
-        rooms: state.rooms,
+        rooms: state.rooms, history: state,
         ledger: state.ledger,
         leases: state.leases,
         conflicts,
@@ -1526,6 +1942,7 @@ export function createMcpServer({
         recentMessages: state.recentMessages,
         liveStatus: state.liveStatus,
         activeMessage: state.activeMessage,
+        activeMessages: state.activeMessages,
         pendingApprovals: state.pendingApprovals,
         clis: state.clis,
         notice,
@@ -1583,7 +2000,7 @@ export function createMcpServer({
       const structured = buildPaneStructuredContent({
         tool: name,
         room,
-        rooms: state.rooms,
+        rooms: state.rooms, history: state,
         ledger: state.ledger,
         leases: state.leases,
         jobs: state.jobs,
@@ -1591,6 +2008,7 @@ export function createMcpServer({
         recentMessages: state.recentMessages,
         liveStatus: state.liveStatus,
         activeMessage: state.activeMessage,
+        activeMessages: state.activeMessages,
         pendingApprovals: state.pendingApprovals,
         clis: state.clis,
         notice,
@@ -1625,6 +2043,7 @@ export function createMcpServer({
         roomId: safeArgs.roomId,
         projectPath: safeArgs.projectPath,
         allowMostRecent: true,
+        allowAmbiguous: true,
       });
 
       if (!room) {
@@ -1654,7 +2073,7 @@ export function createMcpServer({
       const structured = buildPaneStructuredContent({
         tool: name,
         room,
-        rooms: state.rooms,
+        rooms: state.rooms, history: state,
         ledger: state.ledger,
         leases: state.leases,
         jobs: state.jobs,
@@ -1662,6 +2081,7 @@ export function createMcpServer({
         recentMessages: state.recentMessages,
         liveStatus: state.liveStatus,
         activeMessage: state.activeMessage,
+        activeMessages: state.activeMessages,
         pendingApprovals: state.pendingApprovals,
         clis: state.clis,
         notice: focusedJob
@@ -1690,6 +2110,7 @@ export function createMcpServer({
         roomId: safeArgs.roomId,
         projectPath: safeArgs.projectPath,
         allowMostRecent: true,
+        allowAmbiguous: true,
       });
       if (!room) {
         throw new Error('No Kilonova room found for job cancellation.');
@@ -1704,7 +2125,7 @@ export function createMcpServer({
       const structured = buildPaneStructuredContent({
         tool: name,
         room,
-        rooms: state.rooms,
+        rooms: state.rooms, history: state,
         ledger: state.ledger,
         leases: state.leases,
         jobs: state.jobs,
@@ -1712,6 +2133,7 @@ export function createMcpServer({
         recentMessages: state.recentMessages,
         liveStatus: state.liveStatus,
         activeMessage: state.activeMessage,
+        activeMessages: state.activeMessages,
         pendingApprovals: state.pendingApprovals,
         clis: state.clis,
         notice: `Job \`${cancelled.id}\` status is now "${cancelled.status}".`,
@@ -1883,12 +2305,24 @@ export function createMcpServer({
   }
 
   function processIncomingChunk(chunk) {
-    const buf = Buffer.isBuffer(chunk) ? chunk : Buffer.from(String(chunk), 'utf8');
+    let buf = Buffer.isBuffer(chunk) ? chunk : Buffer.from(String(chunk), 'utf8');
 
     // Auto-detect Content-Length framing if a client sends LSP-style headers;
     // otherwise process standard MCP NDJSON lines cleanly.
-    if (framingMode === 'content-length' || (rawBuffer.length === 0 && !lineRemainder && /^content-length:/i.test(buf.toString('utf8', 0, Math.min(buf.length, 32))))) {
-      framingMode = 'content-length';
+    if (framingMode === 'ndjson' && !lineRemainder) {
+      if (rawBuffer.length) {
+        buf = Buffer.concat([rawBuffer, buf]);
+        rawBuffer = Buffer.alloc(0);
+      }
+      const header = 'content-length:';
+      const prefix = buf.toString('utf8', 0, header.length).toLowerCase();
+      if (prefix === header) framingMode = 'content-length';
+      else if (header.startsWith(prefix)) {
+        rawBuffer = buf;
+        return;
+      }
+    }
+    if (framingMode === 'content-length') {
       rawBuffer = Buffer.concat([rawBuffer, buf]);
       while (true) {
         const headerEnd = rawBuffer.indexOf('\r\n\r\n');

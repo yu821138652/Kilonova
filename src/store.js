@@ -1,3 +1,6 @@
+import { AsyncLocalStorage } from 'node:async_hooks';
+import { setTimeout as delay } from 'node:timers/promises';
+import { withFileLock } from './file-lock.js';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import os from 'node:os';
@@ -8,6 +11,9 @@ export const VALID_ROLE_MODES = new Set(['split', 'dual-write']);
 export const VALID_PERMISSION_MODES = new Set(['sandbox-approve', 'full-auto']);
 export const VALID_EFFORT_LEVELS = new Set(['none', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max', 'ultra', 'persistent']);
 export const VALID_LANGUAGES = new Set(['zh', 'en']);
+export const MAX_ATTACHMENT_BYTES = 8 * 1024 * 1024;
+export const MAX_MESSAGE_ATTACHMENTS = 6;
+const IMAGE_EXTENSIONS = { 'image/png': 'png', 'image/jpeg': 'jpg', 'image/webp': 'webp', 'image/gif': 'gif' };
 
 const IS_WINDOWS = process.platform === 'win32';
 
@@ -22,6 +28,66 @@ export function normalizeSessionId(value) {
   if (value === null) return null;
   const trimmed = String(value).trim();
   return trimmed.length > 0 ? trimmed : null;
+}
+
+export function normalizeRoomSessions(input = {}) {
+  const sessions = {};
+  for (const client of ['agy', 'codex']) {
+    const source = input.sessions?.[client] || {};
+    const desktopId = source.desktopId !== undefined
+      ? source.desktopId
+      : (input[`${client}DesktopSessionId`] !== undefined
+        ? input[`${client}DesktopSessionId`] : input[`${client}SessionId`]);
+    sessions[client] = {
+      desktopId: normalizeSessionId(desktopId) ?? null,
+      workerId: normalizeSessionId(source.workerId) ?? null,
+      relayId: normalizeSessionId(source.relayId) ?? null,
+    };
+  }
+  return sessions;
+}
+
+function withRoomSessions(room) {
+  const sessions = normalizeRoomSessions(room);
+  const result = { agyProviderId: null, codexProviderId: null, ...room, sessions };
+  for (const client of ['agy', 'codex']) {
+    const { desktopId, relayId, workerId } = sessions[client];
+    result[`${client}SessionId`] = desktopId ?? relayId ?? workerId ?? null;
+  }
+  return result;
+}
+
+export function roomProviderKey(room, agent) {
+  return room[`${agent}ProviderId`] || `${agent}-cli-default`;
+}
+
+export function getProviderSession(room, agent, slot) {
+  return room.providerSessions?.[agent]?.[roomProviderKey(room, agent)]?.[slot] || null;
+}
+
+export function runtimeSessionId(room, agent, slot) {
+  const saved = getProviderSession(room, agent, slot)?.id;
+  const key = roomProviderKey(room, agent);
+  if (key !== agent + '-cli-default') return saved || null;
+  const slots = room.sessions?.[agent] || {};
+  if (agent === 'codex') {
+    const desktop = slots.desktopId;
+    const replacement = room.codexCliReplacement;
+    if (desktop && replacement?.desktopId === desktop) return replacement.id;
+    return desktop || slots.relayId || getProviderSession(room, agent, 'relayId')?.id
+      || slots.workerId || saved || room.codexSessionId || null;
+  }
+  return saved || slots[slot] || slots.workerId || slots.relayId || null;
+}
+
+export function usesProviderHistory(room, agent) {
+  return Boolean(room.providerHistory?.[agent]) || roomProviderKey(room, agent) !== `${agent}-cli-default`;
+}
+
+function normalizeSessionClient(client) {
+  const value = String(client || '').trim().toLowerCase();
+  if (value !== 'agy' && value !== 'codex') throw new Error(`Invalid session client: ${client}`);
+  return value;
 }
 
 export function normalizeEffort(value) {
@@ -76,6 +142,53 @@ export function isPathWithin(targetPath, rootPath) {
   return normTarget.startsWith(rootWithSep);
 }
 
+export function assertSafeRoomId(roomId) {
+  if (typeof roomId !== 'string' || !/^[a-zA-Z0-9_-]+$/.test(roomId)) {
+    throw new Error('Invalid roomId');
+  }
+}
+
+// Scan for LF in bytes so a UTF-8 character spanning two reads stays intact.
+async function readMessageTail(file, limit, beforeOffset = null) {
+  const handle = await fs.open(file, 'r');
+  try {
+    const records = [];
+    let fragments = [];
+    let nextCursor = 0;
+    const size = (await handle.stat()).size;
+    let end = beforeOffset == null ? size : Math.max(0, Math.min(size, Math.trunc(beforeOffset)));
+    // A cursor inside a line must skip its partial suffix, even if it parses as JSON.
+    let skipPartial = end < size;
+    function finish(bytes, start) {
+      if (skipPartial) {
+        skipPartial = false;
+        return;
+      }
+      const line = (fragments.length ? Buffer.concat([bytes, ...fragments.reverse()]) : bytes).toString('utf8').trim();
+      fragments = [];
+      if (line) {
+        try { records.push(JSON.parse(line)); nextCursor = start; } catch { /* same as full history */ }
+      }
+    }
+    while (end > 0 && records.length < limit) {
+      const start = Math.max(0, end - 65536);
+      const chunk = Buffer.allocUnsafe(end - start);
+      const { bytesRead } = await handle.read(chunk, 0, chunk.length, start);
+      let right = bytesRead;
+      for (let i = right - 1; i >= 0 && records.length < limit; i--) {
+        if (chunk[i] === 10) {
+          finish(chunk.subarray(i + 1, right), start + i + 1);
+          right = i;
+        }
+      }
+      if (right && !skipPartial) fragments.push(chunk.subarray(0, right));
+      end = start;
+    }
+    if (records.length < limit && fragments.length) finish(Buffer.alloc(0), 0);
+    return { messages: records.reverse(), hasMore: nextCursor > 0, nextCursor };
+  } finally { await handle.close(); }
+}
+
 export class RoomStore {
   constructor(dataDir = DEFAULT_DATA_DIR) {
     this.dataDir = path.resolve(dataDir);
@@ -84,7 +197,29 @@ export class RoomStore {
     this._rooms = null;
     this._roomsStatSig = null;
     this._writeQueue = Promise.resolve();
+    this._heldJson = new AsyncLocalStorage();
     this._roomQueues = new Map();
+    this._codexWriters = new Map();
+  }
+
+  // Worker and relay have different event listeners. Retire the idle owner before
+  // attaching another app-server, including during the asynchronous startup gap.
+  async claimCodexWriter(roomId, owner, retire) {
+    const previous = this._codexWriters.get(roomId);
+    if (previous?.active) throw new Error('Codex 正在此房间执行任务，请在当前回合完成后重试。');
+    const writer = { owner, retire, active: true };
+    this._codexWriters.set(roomId, writer);
+    try {
+      if (previous && previous.owner !== owner) await previous.retire();
+    } catch (err) {
+      this._codexWriters.set(roomId, previous);
+      throw err;
+    }
+    return () => { writer.active = false; };
+  }
+
+  forgetCodexWriter(roomId, owner) {
+    if (this._codexWriters.get(roomId)?.owner === owner) this._codexWriters.delete(roomId);
   }
 
   async init() {
@@ -96,7 +231,7 @@ export class RoomStore {
   async _getRoomsFileSig() {
     try {
       const st = await fs.stat(this.roomsFile);
-      return `${st.mtimeMs}:${st.size}`;
+      return `${st.ino}:${st.mtimeMs}:${st.size}`;
     } catch (err) {
       if (err && err.code === 'ENOENT') return 'ENOENT';
       return null;
@@ -104,6 +239,7 @@ export class RoomStore {
   }
 
   async _loadRooms({ force = false } = {}) {
+    if (!force) await this._writeQueue;
     const sig = await this._getRoomsFileSig();
     if (!force && this._rooms !== null && sig !== null && sig === this._roomsStatSig) {
       return this._rooms;
@@ -115,7 +251,7 @@ export class RoomStore {
       this._rooms = new Map();
       for (const room of list) {
         if (room && typeof room.id === 'string') {
-          this._rooms.set(room.id, room);
+          this._rooms.set(room.id, withRoomSessions(room));
         }
       }
       this._roomsStatSig = sig;
@@ -130,7 +266,7 @@ export class RoomStore {
   }
 
   _enqueueGlobal(fn) {
-    const next = this._writeQueue.then(fn, fn);
+    const next = this._writeQueue.then(() => withFileLock(this.roomsFile + '.lock', fn));
     this._writeQueue = next.catch(() => {});
     return next;
   }
@@ -146,37 +282,108 @@ export class RoomStore {
     const dir = path.dirname(targetFile);
     await fs.mkdir(dir, { recursive: true });
     const tmpFile = `${targetFile}.${crypto.randomBytes(6).toString('hex')}.tmp`;
-    await fs.writeFile(tmpFile, content, 'utf8');
     try {
-      await fs.rename(tmpFile, targetFile);
-    } catch {
-      await fs.writeFile(targetFile, content, 'utf8');
+      await fs.writeFile(tmpFile, content, 'utf8');
+      for (let attempt = 0; ; attempt++) {
+        try { await fs.rename(tmpFile, targetFile); break; }
+        catch (err) {
+          if (attempt >= 5 || !['EPERM', 'EBUSY', 'EACCES'].includes(err.code)) throw err;
+          await delay(10 * 2 ** attempt);
+        }
+      }
+    } finally {
       await fs.rm(tmpFile, { force: true }).catch(() => {});
     }
   }
 
-  async _persistRooms() {
-    const rooms = Array.from(this._rooms.values());
+  async _persistRooms(map) {
+    const rooms = Array.from(map.values());
     const payload = JSON.stringify({ version: 1, rooms }, null, 2);
-    await this._atomicWriteFile(this.roomsFile, payload);
-    this._roomsStatSig = await this._getRoomsFileSig();
+    try {
+      await this._atomicWriteFile(this.roomsFile, payload);
+      const sig = await this._getRoomsFileSig();
+      this._rooms = map;
+      this._roomsStatSig = sig;
+    } catch (err) {
+      this._rooms = null;
+      throw err;
+    }
   }
 
   getRoomDir(roomId) {
-    return path.join(this.roomsDir, roomId);
+    assertSafeRoomId(roomId);
+    const dir = path.resolve(this.roomsDir, roomId);
+    if (path.dirname(dir) !== this.roomsDir) throw new Error('Invalid roomId');
+    return dir;
+  }
+
+  getAttachmentsDir(roomId) {
+    return path.join(this.getRoomDir(roomId), 'attachments');
+  }
+
+  async saveAttachment(roomId, input = {}) {
+    if (!input || typeof input !== 'object') throw new Error('Invalid image attachment');
+    let { data, mimeType } = input;
+    if (input.dataUrl !== undefined) {
+      const match = /^data:([^;,]+);base64,([A-Za-z0-9+/=]*)$/.exec(input.dataUrl);
+      if (!match) throw new Error('Invalid image data URL');
+      [, mimeType, data] = match;
+    }
+    mimeType = String(mimeType || '').toLowerCase();
+    if (mimeType === 'image/jpg') mimeType = 'image/jpeg';
+    const ext = IMAGE_EXTENSIONS[mimeType];
+    if (!ext) throw new Error('Unsupported image MIME type');
+    if (typeof data !== 'string' || !data || data.length > Math.ceil(MAX_ATTACHMENT_BYTES / 3) * 4
+      || data.length % 4 !== 0 || !/^[A-Za-z0-9+/]+={0,2}$/.test(data)) {
+      throw new Error('Invalid image base64 data or image exceeds 8 MB');
+    }
+    const buffer = Buffer.from(data, 'base64');
+    if (!buffer.length || buffer.length > MAX_ATTACHMENT_BYTES || buffer.toString('base64') !== data) {
+      throw new Error('Invalid image base64 data or image exceeds 8 MB');
+    }
+    const id = `att_${crypto.randomBytes(6).toString('hex')}`;
+    const fileName = `${id}.${ext}`;
+    const fullPath = path.resolve(this.getAttachmentsDir(roomId), fileName);
+    await fs.mkdir(this.getAttachmentsDir(roomId), { recursive: true });
+    await fs.writeFile(fullPath, buffer);
+    const name = String(input.name || '').split(/[\\/]/).pop().replace(/[\x00-\x1f\x7f]/g, '').slice(0, 160);
+    return { id, kind: 'image', mimeType, name: name || `image.${ext}`, fileName, path: fullPath, size: buffer.length, createdAt: new Date().toISOString() };
+  }
+
+  async readAttachment(roomId, idOrFileName) {
+    if (typeof idOrFileName !== 'string' || !/^att_[a-f0-9]+(?:\.(?:png|jpe?g|webp|gif))?$/.test(idOrFileName)) {
+      throw new Error('Invalid attachment id');
+    }
+    const dir = path.resolve(this.getAttachmentsDir(roomId));
+    let fileName = idOrFileName;
+    try {
+      if (!fileName.includes('.')) {
+        fileName = (await fs.readdir(dir)).find((name) => name.startsWith(`${idOrFileName}.`) && /^att_[a-f0-9]+\.(png|jpe?g|webp|gif)$/.test(name));
+        if (!fileName) return null;
+      }
+      const fullPath = path.resolve(dir, fileName);
+      if (path.dirname(fullPath) !== dir || path.dirname(await fs.realpath(fullPath)) !== await fs.realpath(dir)) throw new Error('Invalid attachment id');
+      const buffer = await fs.readFile(fullPath);
+      const ext = path.extname(fileName).slice(1);
+      const mimeType = ext === 'jpg' || ext === 'jpeg' ? 'image/jpeg' : `image/${ext}`;
+      return { id: fileName.split('.')[0], fileName, mimeType, path: fullPath, size: buffer.length, buffer };
+    } catch (err) {
+      if (err.code === 'ENOENT') return null;
+      throw err;
+    }
   }
 
   async listRooms() {
     const map = await this._loadRooms();
     return Array.from(map.values())
-      .map((room) => ({ ...room }))
+      .map(withRoomSessions)
       .sort((a, b) => (b.updatedAt || '').localeCompare(a.updatedAt || ''));
   }
 
   async getRoom(roomId) {
     const map = await this._loadRooms();
     const room = map.get(roomId);
-    return room ? { ...room } : null;
+    return room ? withRoomSessions(room) : null;
   }
 
   /**
@@ -184,11 +391,15 @@ export class RoomStore {
    * Returns null if projectPath is not inside any bound room.
    */
   async findRoomByPath(projectPath) {
+    return (await this.findRoomsByPath(projectPath))[0] || null;
+  }
+
+  async findRoomsByPath(projectPath) {
     const normTarget = normalizeProjectPath(projectPath);
-    if (!normTarget) return null;
+    if (!normTarget) return [];
     const rooms = await this.listRooms();
 
-    let bestMatch = null;
+    let bestMatches = [];
     let bestLength = -1;
 
     for (const room of rooms) {
@@ -196,13 +407,101 @@ export class RoomStore {
       if (isPathWithin(normTarget, room.projectPath)) {
         const normRoot = normalizeProjectPath(room.projectPath);
         if (normRoot.length > bestLength) {
-          bestMatch = room;
+          bestMatches = [room];
           bestLength = normRoot.length;
+        } else if (normRoot.length === bestLength) {
+          bestMatches.push(room);
         }
       }
     }
 
-    return bestMatch ? { ...bestMatch } : null;
+    return bestMatches;
+  }
+
+  async findRoomByDesktopSession(client, sessionId) {
+    client = normalizeSessionClient(client);
+    const sid = normalizeSessionId(sessionId);
+    if (!sid) return null;
+    const rooms = await this.listRooms();
+    return rooms.find((room) => room.sessions[client].desktopId === sid) || null;
+  }
+
+  // Validate every binding before transferring any, so a rejected operation changes nothing.
+  _checkDesktopBindings(map, room, { force = false } = {}) {
+    const conflicts = [];
+    for (const client of ['agy', 'codex']) {
+      const sid = room.sessions[client].desktopId;
+      if (!sid) continue;
+      for (const other of map.values()) {
+        if (other.id === room.id || other.sessions[client].desktopId !== sid) continue;
+        if (!force) {
+          throw new Error(`${client} desktop session "${sid}" is already bound to room "${other.name}" (${other.id}).`);
+        }
+        conflicts.push({ client, other });
+      }
+    }
+    for (const { client, other } of conflicts) {
+      const cleared = withRoomSessions(map.get(other.id));
+      cleared.sessions[client].desktopId = null;
+      cleared.updatedAt = new Date().toISOString();
+      map.set(other.id, withRoomSessions(cleared));
+    }
+  }
+
+  async bindDesktopSession(roomId, client, desktopId, { force = false } = {}) {
+    client = normalizeSessionClient(client);
+    return this._enqueueGlobal(async () => {
+      const map = await this._loadRooms({ force: true });
+      const existing = map.get(roomId);
+      if (!existing) throw new Error(`Room not found: ${roomId}`);
+      const updated = withRoomSessions(existing);
+      updated.sessions[client].desktopId = normalizeSessionId(desktopId) ?? null;
+      this._checkDesktopBindings(map, updated, { force });
+      updated.updatedAt = new Date().toISOString();
+      map.set(roomId, withRoomSessions(updated));
+      await this._persistRooms(map);
+      return withRoomSessions(updated);
+    });
+  }
+
+  async updateRuntimeSession(roomId, client, slot, sessionId, { providerKey, checkpoint, replacedThreadId } = {}) {
+    client = normalizeSessionClient(client);
+    if (slot !== 'workerId' && slot !== 'relayId') throw new Error(`Invalid runtime session slot: ${slot}`);
+    return this._enqueueGlobal(async () => {
+      const map = await this._loadRooms({ force: true });
+      const existing = map.get(roomId);
+      if (!existing) return null;
+      const updated = withRoomSessions(existing);
+      const sid = normalizeSessionId(sessionId) ?? null;
+      const key = roomProviderKey(updated, client);
+      if (providerKey && providerKey !== key) return null;
+      if (client === 'codex' && key === 'codex-cli-default' && sid && replacedThreadId
+        && updated.sessions.codex.desktopId && runtimeSessionId(updated, client, slot) === replacedThreadId) {
+        updated.codexCliReplacement = { desktopId: updated.sessions.codex.desktopId, id: sid };
+      }
+      if (sid) {
+        const saved = getProviderSession(updated, client, slot);
+        updated.providerSessions = {
+          ...updated.providerSessions,
+          [client]: {
+            ...updated.providerSessions?.[client],
+            [key]: {
+              ...updated.providerSessions?.[client]?.[key],
+              [slot]: { id: sid, checkpoint: checkpoint ?? (saved?.id === sid ? saved.checkpoint : null) },
+            },
+          },
+        };
+      }
+      updated.sessions[client][slot] = sid;
+      if (client === 'codex' && (!updated.codexProviderId || updated.codexProviderId === 'codex-cli-default') && !updated.sessions.codex.desktopId && sid
+        && !Array.from(map.values()).some((room) => room.id !== roomId && room.sessions.codex.desktopId === sid)) {
+        updated.sessions.codex.desktopId = sid;
+      }
+      updated.updatedAt = new Date().toISOString();
+      map.set(roomId, withRoomSessions(updated));
+      await this._persistRooms(map);
+      return withRoomSessions(updated);
+    });
   }
 
   async createRoom(input = {}) {
@@ -222,15 +521,16 @@ export class RoomStore {
 
     const now = new Date().toISOString();
     const id = `rm_${crypto.randomBytes(6).toString('hex')}`;
-    const room = {
+    const room = withRoomSessions({
       id,
       name,
       projectPath,
       roleMode,
       permissionMode,
       maxRelayTurns,
-      agySessionId: normalizeSessionId(input.agySessionId) ?? null,
-      codexSessionId: normalizeSessionId(input.codexSessionId) ?? null,
+      sessions: normalizeRoomSessions(input),
+      agyProviderId: input.agyProviderId || null,
+      codexProviderId: input.codexProviderId || null,
       agyModel: normalizeModel(input.agyModel) ?? null,
       codexModel: normalizeModel(input.codexModel) ?? null,
       agyEffort: normalizeEffort(input.agyEffort) ?? null,
@@ -240,16 +540,17 @@ export class RoomStore {
       createdAt: now,
       updatedAt: now,
       lastSyncAt: null,
-    };
+    });
 
     await this._enqueueGlobal(async () => {
       const map = await this._loadRooms({ force: true });
+      this._checkDesktopBindings(map, room, { force: input.force });
       map.set(id, room);
       await fs.mkdir(this.getRoomDir(id), { recursive: true });
-      await this._persistRooms();
+      await this._persistRooms(map);
     });
 
-    return { ...room };
+    return withRoomSessions(room);
   }
 
   async updateRoom(roomId, patch = {}) {
@@ -258,7 +559,7 @@ export class RoomStore {
       const existing = map.get(roomId);
       if (!existing) return null;
 
-      const updated = { ...existing };
+      let updated = withRoomSessions(existing);
 
       if (typeof patch.name === 'string' && patch.name.trim()) {
         updated.name = patch.name.trim();
@@ -278,11 +579,36 @@ export class RoomStore {
       if (patch.maxRelayTurns !== undefined) {
         updated.maxRelayTurns = clampMaxRelayTurns(patch.maxRelayTurns, updated.maxRelayTurns);
       }
-      if (patch.agySessionId !== undefined) {
-        updated.agySessionId = normalizeSessionId(patch.agySessionId);
+      for (const client of ['agy', 'codex']) {
+        const fields = { ...updated.sessions[client], ...patch.sessions?.[client] };
+        const desktopId = patch[`${client}DesktopSessionId`] !== undefined
+          ? patch[`${client}DesktopSessionId`] : patch[`${client}SessionId`];
+        if (desktopId !== undefined && patch.sessions?.[client]?.desktopId === undefined) fields.desktopId = desktopId;
+        updated.sessions[client] = fields;
       }
-      if (patch.codexSessionId !== undefined) {
-        updated.codexSessionId = normalizeSessionId(patch.codexSessionId);
+      updated = withRoomSessions(updated);
+      for (const agent of ['agy', 'codex']) {
+        const field = `${agent}ProviderId`;
+        if (patch[field] === undefined) continue;
+        const previous = roomProviderKey(updated, agent);
+        updated[field] = patch[field] || null;
+        if (roomProviderKey(updated, agent) !== previous) {
+          for (const slot of ['workerId', 'relayId']) {
+            const id = updated.sessions[agent][slot];
+            if (!id || getProviderSession(existing, agent, slot)) continue;
+            updated.providerSessions = {
+              ...updated.providerSessions,
+              [agent]: {
+                ...updated.providerSessions?.[agent],
+                [previous]: { ...updated.providerSessions?.[agent]?.[previous], [slot]: { id, checkpoint: null } },
+              },
+            };
+          }
+          updated.providerHistory = { ...updated.providerHistory, [agent]: true };
+          updated.sessions[agent].workerId = null;
+          updated.sessions[agent].relayId = null;
+          if (patch[`${agent}Model`] === undefined) updated[`${agent}Model`] = null;
+        }
       }
       if (patch.agyModel !== undefined) {
         updated.agyModel = normalizeModel(patch.agyModel);
@@ -306,10 +632,11 @@ export class RoomStore {
         updated.lastSyncAt = patch.lastSyncAt ? String(patch.lastSyncAt) : null;
       }
 
+      this._checkDesktopBindings(map, updated);
       updated.updatedAt = new Date().toISOString();
       map.set(roomId, updated);
-      await this._persistRooms();
-      return { ...updated };
+      await this._persistRooms(map);
+      return withRoomSessions(updated);
     });
   }
 
@@ -318,7 +645,7 @@ export class RoomStore {
       const map = await this._loadRooms({ force: true });
       if (!map.has(roomId)) return false;
       map.delete(roomId);
-      await this._persistRooms();
+      await this._persistRooms(map);
       await fs.rm(this.getRoomDir(roomId), { recursive: true, force: true }).catch(() => {});
       this._roomQueues.delete(roomId);
       return true;
@@ -337,6 +664,7 @@ export class RoomStore {
       text: typeof message.text === 'string' ? message.text : '',
       thought: typeof message.thought === 'string' ? message.thought : '',
       tools: Array.isArray(message.tools) ? message.tools : [],
+      attachments: Array.isArray(message.attachments) ? message.attachments : [],
       aborted: Boolean(message.aborted),
       relayTurn: message.relayTurn ?? null,
       meta: message.meta ?? null,
@@ -348,28 +676,37 @@ export class RoomStore {
       const dir = this.getRoomDir(roomId);
       await fs.mkdir(dir, { recursive: true });
       const file = path.join(dir, 'messages.jsonl');
-      await fs.appendFile(file, `${JSON.stringify(record)}\n`, 'utf8');
+      await withFileLock(file + '.lock', () => fs.appendFile(file, `${JSON.stringify(record)}\n`, 'utf8'));
     });
 
     await this._enqueueGlobal(async () => {
       const map = await this._loadRooms({ force: true });
       const existing = map.get(roomId);
       if (existing) {
+        existing.latestMessageId = record.id;
         existing.updatedAt = record.completedAt || record.createdAt;
-        await this._persistRooms();
+        await this._persistRooms(map);
       }
     });
 
     return record;
   }
 
-  async getMessages(roomId, { limit } = {}) {
+  async getMessagesPage(roomId, { limit = 40, beforeOffset = null } = {}) {
+    return this.getMessages(roomId, { limit, beforeOffset, includePage: true });
+  }
+
+  async getMessages(roomId, { limit, beforeOffset = null, includePage = false } = {}) {
     const file = path.join(this.getRoomDir(roomId), 'messages.jsonl');
     let raw;
     try {
+      if (includePage || (Number.isInteger(limit) && limit > 0)) {
+        const page = await readMessageTail(file, limit, beforeOffset);
+        return includePage ? page : page.messages;
+      }
       raw = await fs.readFile(file, 'utf8');
     } catch (err) {
-      if (err && err.code === 'ENOENT') return [];
+      if (err && err.code === 'ENOENT') return includePage ? { messages: [], hasMore: false, nextCursor: 0 } : [];
       throw err;
     }
 
@@ -384,9 +721,6 @@ export class RoomStore {
       }
     }
 
-    if (Number.isInteger(limit) && limit > 0 && messages.length > limit) {
-      return messages.slice(-limit);
-    }
     return messages;
   }
 
@@ -418,11 +752,36 @@ export class RoomStore {
     }
   }
 
-  async writeRoomJson(roomId, filename, data) {
-    return this._enqueueRoom(roomId, async () => {
-      const file = path.join(this.getRoomDir(roomId), filename);
-      await this._atomicWriteFile(file, JSON.stringify(data, null, 2));
+  // The hook mirror uses a readLedger/writeLedger pair inside a shared lock.
+  async withRoomJsonLock(roomId, filename, fn) {
+    if (path.basename(filename) !== filename || !filename.endsWith('.json')) throw new Error('Invalid JSON filename');
+    const file = path.join(this.getRoomDir(roomId), filename);
+    const held = this._heldJson.getStore();
+    if (held?.file === file && held.active) return fn(file);
+    return withFileLock(file + '.lock', async () => {
+      const scope = { file, active: true };
+      try { return await this._heldJson.run(scope, () => fn(file)); }
+      finally { scope.active = false; }
     });
+  }
+
+  async updateRoomJson(roomId, filename, updater, fallback = null) {
+    return this.withRoomJsonLock(roomId, filename, async file => {
+      let value;
+      try { value = JSON.parse(await fs.readFile(file, 'utf8')); }
+      catch (err) {
+        if (err.code !== 'ENOENT') throw err;
+        value = fallback;
+      }
+      const next = await updater(value);
+      if (next === undefined) return value;
+      await this._atomicWriteFile(file, JSON.stringify(next, null, 2));
+      return next;
+    });
+  }
+
+  async writeRoomJson(roomId, filename, data) {
+    await this.updateRoomJson(roomId, filename, () => data);
   }
 
   async readSyncSnapshot(roomId) {

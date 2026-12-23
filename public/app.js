@@ -15,6 +15,7 @@ const state = {
   activeRoom: null,
   status: {
     activeAgent: null,
+    activeAgents: [],
     turnCount: 0,
     relayActive: false,
     queueLength: 0,
@@ -36,9 +37,20 @@ const state = {
   sseReconnectTimer: null,
   sseReconnectAttempt: 0,
   autoScrollSticky: true,
+  roomEpoch: 0,
+  renderedRoomId: null,
+  roomViews: new Map(),
+  seenLatestMessageId: new Map(),
+  roomHistoryCache: new Map(),
+  historyRequest: null,
+  historyCursor: 0,
+  hasMoreMessages: false,
   pendingRenderIds: new Set(),
   rafScheduled: false,
   syncing: false,
+  pendingImages: [],
+  imageReadQueue: Promise.resolve(),
+  submitting: false,
 };
 
 // ============================================================================
@@ -114,6 +126,8 @@ const dom = {
   createRoomForm: document.getElementById('create-room-form'),
   createRoomError: document.getElementById('create-room-error'),
   btnSubmitRoom: document.getElementById('btn-submit-room'),
+  inputProjectPath: document.getElementById('input-project-path'),
+  btnBrowseProjectPath: document.getElementById('btn-browse-project-path'),
 
   toastContainer: document.getElementById('toast-container'),
 };
@@ -220,8 +234,15 @@ function targetDisplayLabel(target) {
   return '';
 }
 
+function getActiveAgentsList() {
+  if (Array.isArray(state.status?.activeAgents) && state.status.activeAgents.length > 0) {
+    return state.status.activeAgents;
+  }
+  return state.status?.activeAgent ? [state.status.activeAgent] : [];
+}
+
 function isAgentBusy() {
-  return Boolean(state.status?.activeAgent || state.status?.relayActive);
+  return Boolean(getActiveAgentsList().length > 0 || state.status?.relayActive);
 }
 
 // ============================================================================
@@ -259,10 +280,83 @@ function renderCliPill(el, name, info) {
   }
 }
 
+function rememberPage(roomId, history) {
+  state.roomHistoryCache.delete(roomId);
+  state.roomHistoryCache.set(roomId, history);
+  if (state.roomHistoryCache.size > 8) {
+    state.roomHistoryCache.delete(state.roomHistoryCache.keys().next().value);
+  }
+}
+
+function mergeHistory(earlier, newer) {
+  const byId = new Map();
+  for (const message of [...earlier, ...newer]) byId.set(message.id, message);
+  return [...byId.values()];
+}
+
+function readView(el) {
+  const top = el.getBoundingClientRect().top;
+  const anchor = Array.from(el.querySelectorAll('[data-message-id]')).find(node => node.getBoundingClientRect().bottom > top);
+  return {
+    scrollTop: el.scrollTop,
+    atBottom: el.scrollHeight - el.clientHeight - el.scrollTop < 80,
+    anchorMessageId: anchor?.dataset.messageId,
+    anchorOffset: anchor ? anchor.getBoundingClientRect().top - top : 0,
+  };
+}
+
+function restoreView(el, view) {
+  if (!view || view.atBottom) {
+    el.scrollTop = el.scrollHeight;
+    return;
+  }
+  const anchor = view.anchorMessageId && el.querySelector('[data-message-id="' + CSS.escape(view.anchorMessageId) + '"]');
+  el.scrollTop = anchor
+    ? el.scrollTop + anchor.getBoundingClientRect().top - el.getBoundingClientRect().top - view.anchorOffset
+    : view.scrollTop;
+}
+
+function updateSeen(rooms, currentId) {
+  for (const room of rooms) {
+    if (!state.seenLatestMessageId.has(room.id) || room.id === currentId) {
+      state.seenLatestMessageId.set(room.id, room.latestMessageId ?? null);
+    }
+  }
+}
+
+function isUnread(room, currentId) {
+  return room.id !== currentId && room.latestMessageId && state.seenLatestMessageId.has(room.id)
+    && state.seenLatestMessageId.get(room.id) !== room.latestMessageId;
+}
+
+// Refresh list indicators without hydrating another snapshot or restarting SSE.
+let refreshingIndicators = false;
+async function refreshRoomIndicators() {
+  if (document.hidden || refreshingIndicators) return;
+  refreshingIndicators = true;
+  const epoch = state.roomEpoch;
+  try {
+    const { rooms } = await apiFetch('/api/rooms');
+    if (epoch !== state.roomEpoch) return;
+    updateSeen(rooms, state.activeRoomId);
+    const signature = list => JSON.stringify(list.map(r =>
+      [r.id, r.name, r.projectPath, r.busy, r.pendingApprovalsCount, r.activeAgents, r.latestMessageId]));
+    if (signature(state.rooms) !== signature(rooms)) {
+      state.rooms = rooms;
+      renderRoomsList();
+    }
+  } catch {
+    // Retry on the next list refresh without interrupting the active SSE stream.
+  } finally {
+    refreshingIndicators = false;
+  }
+}
+
 async function loadRooms() {
   try {
     const data = await apiFetch('/api/rooms');
     state.rooms = Array.isArray(data.rooms) ? data.rooms : [];
+    updateSeen(state.rooms, state.activeRoomId);
     renderRoomsList();
 
     // Auto-select room from URL hash, localStorage, or first room
@@ -302,7 +396,8 @@ function renderRoomsList() {
   dom.roomsList.innerHTML = state.rooms
     .map((room) => {
       const isActive = room.id === state.activeRoomId;
-      const activeAgent = isActive ? state.status?.activeAgent : room.activeAgent || null;
+      const activeAgent = (isActive && state.status?.activeAgent) || room.activeAgents?.[0] || room.activeAgent;
+      const count = isActive && state.renderedRoomId === room.id ? state.pendingApprovals.size : room.pendingApprovalsCount;
       let dotClass = 'room-status-dot';
       if (activeAgent === 'agy') dotClass += ' busy-agy';
       else if (activeAgent === 'codex') dotClass += ' busy-codex';
@@ -325,6 +420,8 @@ function renderRoomsList() {
             <div class="room-item-path" title="${escapeHtml(room.projectPath)}">${escapeHtml(shortenPath(room.projectPath))}</div>
             <div class="room-item-tags">${tags.join('')}</div>
           </div>
+          ${count ? `<span class="room-approval" title="待审批 ${Number(count)}" aria-label="待审批 ${Number(count)}">${Number(count)}</span>` : ''}
+          ${isUnread(room, state.activeRoomId) ? '<span class="room-unread" title="未读消息" aria-label="未读消息"></span>' : ''}
           <button type="button" class="room-delete-btn" data-action="delete-room" data-room-id="${escapeHtml(room.id)}" title="删除房间">✕</button>
         </div>
       `;
@@ -373,6 +470,9 @@ function renderContinuityCard() {
 // ============================================================================
 
 function clearActiveRoom() {
+  state.roomEpoch++;
+  state.renderedRoomId = null;
+  state.historyRequest = null;
   disconnectSse();
   state.activeRoomId = null;
   state.activeRoom = null;
@@ -394,9 +494,21 @@ function clearActiveRoom() {
 
 async function selectRoom(roomId) {
   if (!roomId) return;
+  if (state.renderedRoomId && state.rooms.some(room => room.id === state.renderedRoomId)) {
+    state.roomViews.set(state.renderedRoomId, readView(dom.chatStream));
+  }
+  const epoch = ++state.roomEpoch;
+  state.renderedRoomId = null;
+  state.historyRequest = null;
+  state.hasMoreMessages = false;
+  state.pendingApprovals.clear();
+  dom.chatStream.textContent = '正在加载房间消息…';
+  state.pendingImages = [];
+  renderPendingImages();
   disconnectSse();
 
   state.activeRoomId = roomId;
+  updateSeen(state.rooms, roomId);
   localStorage.setItem(STORAGE_LAST_ROOM, roomId);
   window.history.replaceState(null, '', `#room=${encodeURIComponent(roomId)}`);
 
@@ -412,16 +524,22 @@ async function selectRoom(roomId) {
   renderRoomsList();
 
   try {
-    const data = await apiFetch(`/api/rooms/${encodeURIComponent(roomId)}`);
+    const data = await apiFetch(`/api/rooms/${encodeURIComponent(roomId)}?limit=50`);
+    if (epoch !== state.roomEpoch || data.room?.id !== roomId) return;
     hydrateSnapshot(data);
     connectSse(roomId);
     loadDrawerData(roomId);
   } catch (err) {
+    if (epoch !== state.roomEpoch) return;
+    dom.chatStream.innerHTML = '<button type="button" data-retry-room class="history-more">加载失败，点击重试</button>';
     showToast(`加载房间详情失败：${err.message}`, 'error');
   }
 }
 
 function hydrateSnapshot(data) {
+  const id = state.activeRoomId;
+  const view = state.renderedRoomId === id ? readView(dom.chatStream) : state.roomViews.get(id);
+  state.renderedRoomId = id;
   if (data.room) {
     upsertRoomInList(data.room);
     state.activeRoom = data.room;
@@ -434,13 +552,28 @@ function hydrateSnapshot(data) {
   state.timelineIndex.clear();
   state.pendingApprovals.clear();
 
-  const msgs = Array.isArray(data.messages) ? data.messages : [];
+  const history = state.roomHistoryCache.get(id);
+  // Keep the reading anchor even when the latest page no longer overlaps the cached range.
+  if (history && data.messages?.length && data.historyCursor &&
+      !data.messages.some(m => m.id === history.olderMessages.at(-1)?.id)) {
+    history.gaps.set(data.messages[0].id, data.historyCursor);
+  }
+  const msgs = mergeHistory(history?.olderMessages || [], data.messages || []);
+  state.historyCursor = history ? history.cursor : data.historyCursor;
+  state.hasMoreMessages = history ? history.hasMore : !!data.hasMoreMessages;
+  if (history) rememberPage(id, { ...history, olderMessages: msgs });
   for (const rawMsg of msgs) {
     const isLiveTurn =
       (rawMsg.sender === 'agy' || rawMsg.sender === 'codex') &&
       rawMsg.completedAt === null &&
-      state.status?.activeAgent === rawMsg.sender;
+      getActiveAgentsList().includes(rawMsg.sender);
     addOrUpdateMessageFromPayload(rawMsg, { streaming: isLiveTurn, render: false });
+  }
+
+  for (const message of data.activeMessages || []) {
+    if (!state.timelineIndex.has('msg:' + message.id)) {
+      addOrUpdateMessageFromPayload(message, { streaming: true, render: false });
+    }
   }
 
   const approvals = Array.isArray(data.pendingApprovals) ? data.pendingApprovals : [];
@@ -453,7 +586,9 @@ function hydrateSnapshot(data) {
   renderContinuityCard();
   renderComposerControls();
   renderFullTimeline();
-  scrollToBottom(true);
+  restoreView(dom.chatStream, view);
+  state.autoScrollSticky = isNearBottom();
+  dom.btnScrollBottom.classList.toggle('hidden', state.autoScrollSticky);
 }
 
 function upsertRoomInList(room) {
@@ -504,14 +639,18 @@ function renderTopBar() {
 
 function renderComposerControls() {
   const busy = isAgentBusy();
-  const activeAgent = state.status?.activeAgent;
+  const activeAgents = getActiveAgentsList();
+  const activeAgent = activeAgents[0] || state.status?.activeAgent;
   const queueLen = Number(state.status?.queueLength) || 0;
 
   dom.btnSendIdle.classList.toggle('hidden', busy);
   dom.busyActions.classList.toggle('hidden', !busy);
 
   dom.statusDot.className = 'status-dot';
-  if (activeAgent === 'agy') {
+  if (activeAgents.includes('agy') && activeAgents.includes('codex')) {
+    dom.statusDot.classList.add('busy-agy');
+    dom.statusText.textContent = 'Antigravity 与 Codex 正在并发执行…';
+  } else if (activeAgent === 'agy') {
     dom.statusDot.classList.add('busy-agy');
     dom.statusText.textContent = 'Antigravity 正在思考与输出…';
   } else if (activeAgent === 'codex') {
@@ -553,18 +692,20 @@ function connectSse(roomId) {
   disconnectSse();
   if (!roomId) return;
 
-  const url = `/api/rooms/${encodeURIComponent(roomId)}/events`;
+  const url = `/api/rooms/${encodeURIComponent(roomId)}/events?limit=50`;
   const es = new EventSource(url);
   state.sse = es;
   dom.sseIndicator.className = 'sse-indicator reconnecting';
 
   es.onopen = () => {
+    if (state.sse !== es) return;
     state.sseReconnectAttempt = 0;
     dom.sseIndicator.className = 'sse-indicator connected';
     dom.sseIndicator.title = 'SSE 实时流已连接';
   };
 
   es.onerror = () => {
+    if (state.sse !== es) return;
     dom.sseIndicator.className = 'sse-indicator reconnecting';
     dom.sseIndicator.title = '实时连接中断，正在自动重连…';
     if (state.sse === es) {
@@ -588,7 +729,7 @@ function connectSse(roomId) {
       } catch {
         return;
       }
-      if (state.activeRoomId !== roomId) return;
+      if (state.activeRoomId !== roomId || state.sse !== es) return;
       handler(payload);
     });
   };
@@ -611,7 +752,9 @@ function connectSse(roomId) {
     };
     const entry = addOrUpdateMessageFromPayload(msg, { streaming: true, render: true });
     if (entry && (msg.sender === 'agy' || msg.sender === 'codex')) {
-      state.status.activeAgent = msg.sender;
+      const nextAgents = Array.from(new Set([...getActiveAgentsList(), msg.sender]));
+      state.status.activeAgents = nextAgents;
+      state.status.activeAgent = nextAgents[0] || msg.sender;
       renderTopBar();
       renderRoomsList();
       renderComposerControls();
@@ -737,9 +880,9 @@ function connectSse(roomId) {
       renderContinuityCard();
     }
 
-    if (state.status.activeAgent === merged.sender) {
-      state.status.activeAgent = null;
-    }
+    const remainingAgents = getActiveAgentsList().filter((a) => a !== merged.sender);
+    state.status.activeAgents = remainingAgents;
+    state.status.activeAgent = remainingAgents[0] || null;
     renderTopBar();
     renderRoomsList();
     renderComposerControls();
@@ -878,6 +1021,7 @@ function addOrUpdateMessageFromPayload(rawMsg, { streaming = false, render = tru
       text: rawMsg.text || '',
       thought: rawMsg.thought || '',
       tools: Array.isArray(rawMsg.tools) ? rawMsg.tools.map((t) => ({ ...t })) : [],
+      attachments: Array.isArray(rawMsg.attachments) ? rawMsg.attachments : [],
       aborted: Boolean(rawMsg.aborted),
       createdAt: rawMsg.createdAt || new Date().toISOString(),
     },
@@ -982,8 +1126,66 @@ function removeWelcomeBannerIfPresent() {
   if (banner) banner.remove();
 }
 
+async function loadEarlierMessages(trigger) {
+  if (state.historyRequest) return;
+  const { activeRoomId: roomId, roomEpoch } = state;
+  const gaps = state.roomHistoryCache.get(roomId)?.gaps || new Map();
+  const gap = trigger.dataset.gap;
+  const historyCursor = gap ? gaps.get(gap) : state.historyCursor;
+  if (!historyCursor) return;
+  const el = dom.chatStream;
+  state.historyRequest = { roomEpoch };
+  trigger.disabled = true;
+  try {
+    const page = await apiFetch(`/api/rooms/${encodeURIComponent(roomId)}/messages?beforeOffset=${historyCursor}&limit=50`);
+    if (roomEpoch !== state.roomEpoch || page.roomId !== roomId) return;
+    const height = el.scrollHeight;
+    const view = readView(el);
+    const after = state.timeline;
+    const index = gap ? after.findIndex(entry => entry.id === gap) : 0;
+    if (index < 0) return;
+    const overlap = gap ? page.messages.findIndex(m => m.id === after[index - 1]?.id) : -1;
+    state.timeline = [];
+    for (const message of page.messages.slice(overlap + 1)) {
+      const prefix = message.kind === 'relay_handoff' ? 'relay:' : 'msg:';
+      if (!state.timelineIndex.has(prefix + message.id)) addOrUpdateMessageFromPayload(message, { render: false });
+    }
+    const before = state.timeline;
+    state.timeline = after;
+    state.timeline.splice(index, 0, ...before);
+    if (gap) {
+      gaps.delete(gap);
+      if (overlap < 0 && page.hasMoreMessages && before.length) gaps.set(before[0].id, page.historyCursor);
+    } else {
+      state.hasMoreMessages = page.hasMoreMessages;
+      state.historyCursor = page.historyCursor;
+    }
+    const olderMessages = state.timeline.filter(e => !e.streaming && (e.type === 'message' || e.type === 'relay'))
+      .map(e => e.type === 'relay' ? { ...e.data, kind: 'relay_handoff' } : e.data);
+    rememberPage(roomId, { olderMessages, cursor: state.historyCursor, hasMore: state.hasMoreMessages, gaps });
+    const button = gap ? el.querySelector(`[data-gap="${CSS.escape(gap)}"]`) : el.querySelector('[data-load-earlier]:not([data-gap])');
+    button.after(...before.map(createHistoryNode));
+    if (gap && gaps.has(before[0]?.id)) button.dataset.gap = before[0].id;
+    else if (gap || !state.hasMoreMessages) button.remove();
+    el.scrollTop = view.scrollTop + el.scrollHeight - height;
+    if (view.anchorMessageId) restoreView(el, { ...view, atBottom: false });
+    state.autoScrollSticky = isNearBottom();
+    dom.btnScrollBottom.classList.toggle('hidden', state.autoScrollSticky);
+  } catch (error) {
+    if (roomEpoch === state.roomEpoch) showToast('加载历史失败，' + error.message, 'error');
+  } finally {
+    if (roomEpoch === state.roomEpoch) {
+      state.historyRequest = null;
+      for (const button of el.querySelectorAll('[data-load-earlier]')) button.disabled = false;
+    }
+  }
+}
+
 function renderFullTimeline() {
   dom.chatStream.innerHTML = '';
+  if (state.hasMoreMessages) {
+    dom.chatStream.innerHTML = `<button type="button" class="history-more" data-load-earlier ${state.historyRequest ? 'disabled' : ''}>↑ 加载更早消息</button>`;
+  }
   if (state.timeline.length === 0) {
     const room = state.activeRoom;
     const modeLabel =
@@ -1001,14 +1203,31 @@ function renderFullTimeline() {
   }
 
   const frag = document.createDocumentFragment();
+  const gaps = state.roomHistoryCache.get(state.activeRoomId)?.gaps;
   for (const entry of state.timeline) {
-    frag.appendChild(createTimelineNode(entry));
+    if (gaps?.has(entry.id)) {
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.className = 'history-more';
+      button.dataset.loadEarlier = '';
+      button.dataset.gap = entry.id;
+      button.disabled = !!state.historyRequest;
+      button.textContent = '↑ 加载中间消息';
+      frag.appendChild(button);
+    }
+    frag.appendChild(createHistoryNode(entry));
   }
   dom.chatStream.appendChild(frag);
 }
 
 function appendTimelineEntryToDom(entry) {
   dom.chatStream.appendChild(createTimelineNode(entry));
+}
+
+function createHistoryNode(entry) {
+  const node = createTimelineNode(entry);
+  node.classList.add('history-entry');
+  return node;
 }
 
 function createTimelineNode(entry) {
@@ -1024,6 +1243,7 @@ function buildMessageNode(entry) {
   const card = document.createElement('article');
   card.className = `msg-card sender-${sender} kind-${m.kind || 'chat'}`;
   card.dataset.entryKey = entry.key;
+  card.dataset.messageId = entry.id;
 
   const avatarChar =
     sender === 'agy' ? 'A' : sender === 'codex' ? 'C' : sender === 'human' ? '你' : '✦';
@@ -1075,6 +1295,7 @@ function buildMessageNode(entry) {
 
   const contentEl = card.querySelector('.msg-content');
   renderMessageBodyHtml(contentEl, m.text, entry.streaming);
+  renderMessageAttachments(card, m);
 
   return card;
 }
@@ -1209,6 +1430,7 @@ function updateMessageCardComplete(entry) {
   }
 
   const streamingTag = card.querySelector('.streaming-tag');
+  renderMessageAttachments(card, entry.data);
   if (streamingTag) streamingTag.classList.toggle('hidden', !entry.streaming);
 
   const abortedTag = card.querySelector('.aborted-tag');
@@ -1239,6 +1461,7 @@ function buildRelayNode(entry) {
 
   const div = document.createElement('div');
   div.className = `relay-handoff ${dirClass}`;
+  div.dataset.messageId = entry.id;
   div.dataset.entryKey = entry.key;
   div.innerHTML = `
     <span class="relay-rail" aria-hidden="true"></span>
@@ -1330,7 +1553,7 @@ function scrollToBottom(instant = false) {
   if (instant) {
     dom.chatStream.scrollTop = dom.chatStream.scrollHeight;
   } else {
-    dom.chatStream.scrollTo({ top: dom.chatStream.scrollHeight, behavior: 'smooth' });
+    dom.chatStream.scrollTo({ top: dom.chatStream.scrollHeight, behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth' });
   }
 }
 
@@ -1784,30 +2007,44 @@ async function patchActiveRoom(patch, successToast) {
 }
 
 async function sendMessage(mode = 'queue') {
-  if (!state.activeRoomId) return;
+  await state.imageReadQueue;
+  if (!state.activeRoomId || state.submitting) return;
+  const roomId = state.activeRoomId;
   const text = dom.composerInput.value.trim();
-  if (!text) return;
+  const images = state.pendingImages;
+  if (!text && !images.length) return;
+  state.submitting = true;
+  state.pendingImages = [];
+  renderPendingImages();
 
   dom.composerInput.value = '';
   autoGrowTextarea();
 
   try {
-    const res = await apiFetch(`/api/rooms/${encodeURIComponent(state.activeRoomId)}/messages`, {
+    const res = await apiFetch(`/api/rooms/${encodeURIComponent(roomId)}/messages`, {
       method: 'POST',
       body: {
         text,
+        images,
         target: state.target,
         mode,
       },
     });
+    if (state.activeRoomId !== roomId) return;
     if (res?.message) {
       addOrUpdateMessageFromPayload(res.message, { streaming: false, render: true });
     }
     scrollToBottom();
   } catch (err) {
-    dom.composerInput.value = text;
+    if (state.activeRoomId === roomId) {
+      dom.composerInput.value = [text, dom.composerInput.value].filter(Boolean).join('\n');
+      state.pendingImages = [...images, ...state.pendingImages];
+      renderPendingImages();
+    }
     autoGrowTextarea();
     showToast(`发送失败：${err.message}`, 'error');
+  } finally {
+    state.submitting = false;
   }
 }
 
@@ -1861,6 +2098,9 @@ async function handleDeleteRoom(roomId) {
   try {
     await apiFetch(`/api/rooms/${encodeURIComponent(roomId)}`, { method: 'DELETE' });
     state.rooms = state.rooms.filter((r) => r.id !== roomId);
+    state.roomViews.delete(roomId);
+    state.roomHistoryCache.delete(roomId);
+    state.seenLatestMessageId.delete(roomId);
     if (state.activeRoomId === roomId) {
       if (state.rooms.length > 0) {
         await selectRoom(state.rooms[0].id);
@@ -1945,6 +2185,7 @@ function autoGrowTextarea() {
 // ============================================================================
 
 function bindEvents() {
+  bindImageComposer();
   // Modal controls
   dom.btnOpenCreateModal.addEventListener('click', openCreateModal);
   dom.btnHeroCreate.addEventListener('click', openCreateModal);
@@ -1959,6 +2200,32 @@ function bindEvents() {
     }
   });
   dom.createRoomForm.addEventListener('submit', handleCreateRoomSubmit);
+  if (dom.btnBrowseProjectPath) {
+    dom.btnBrowseProjectPath.addEventListener('click', async () => {
+      if (dom.btnBrowseProjectPath.disabled) return;
+      const orig = dom.btnBrowseProjectPath.textContent;
+      dom.btnBrowseProjectPath.disabled = true;
+      dom.btnBrowseProjectPath.textContent = '选择中…';
+      try {
+        const res = await apiJson('/api/system/pick-folder', {
+          method: 'POST',
+          body: JSON.stringify({
+            initialDir: dom.inputProjectPath?.value?.trim() || state.activeRoom?.projectPath || '',
+            title: 'Open workspace',
+          }),
+        });
+        if (!res.cancelled && res.path && dom.inputProjectPath) {
+          dom.inputProjectPath.value = res.path;
+          dom.inputProjectPath.focus();
+        }
+      } catch (err) {
+        showToast(err.message || '打开文件夹选择器失败', 'error');
+      } finally {
+        dom.btnBrowseProjectPath.disabled = false;
+        dom.btnBrowseProjectPath.textContent = orig;
+      }
+    });
+  }
 
   // Rooms list clicks (select or delete)
   dom.roomsList.addEventListener('click', (ev) => {
@@ -2085,6 +2352,9 @@ function bindEvents() {
 
   // Chat stream delegation (copy code block, approval buttons)
   dom.chatStream.addEventListener('click', (ev) => {
+    const earlier = ev.target.closest('[data-load-earlier]');
+    if (earlier) { loadEarlierMessages(earlier); return; }
+    if (ev.target.closest('[data-retry-room]')) { selectRoom(state.activeRoomId); return; }
     const copyBtn = ev.target.closest('[data-action="copy-code"]');
     if (copyBtn) {
       const codeEl = copyBtn.closest('.md-code-block')?.querySelector('code');
@@ -2145,12 +2415,183 @@ function bindEvents() {
 // Bootstrap
 // ============================================================================
 
+
+const IMAGE_TYPES = ['image/png', 'image/jpeg', 'image/bmp', 'image/webp', 'image/gif'];
+function openImage(src) {
+  const box = document.getElementById('image-lightbox');
+  box.querySelector('img').src = src; box.hidden = false; box.querySelector('button').focus();
+}
+function renderPendingImages() {
+  const bar = document.getElementById('pending-images');
+  bar.replaceChildren();
+  state.pendingImages.forEach((img, index) => {
+    const item = document.createElement('span'); item.className = 'pending-image'; item.title = img.name;
+    const preview = document.createElement('button'); preview.type = 'button'; preview.setAttribute('aria-label', '预览 ' + img.name);
+    const picture = document.createElement('img'); picture.src = img.dataUrl; picture.alt = img.name;
+    preview.append(picture); preview.onclick = () => openImage(img.dataUrl);
+    const remove = document.createElement('button'); remove.type = 'button'; remove.className = 'remove-image'; remove.textContent = '×'; remove.setAttribute('aria-label', '删除 ' + img.name);
+    remove.onclick = () => { state.pendingImages.splice(index, 1); renderPendingImages(); };
+    item.append(preview, remove); bar.append(item);
+  });
+}
+function resolveImageMime(file) {
+  let type = (file.type || '').trim().toLowerCase();
+  if (!type || type === 'application/octet-stream') {
+    const ext = file.name?.match(/\.(png|jpe?g|webp|gif|bmp)$/i)?.[1];
+    type = ext ? 'image/' + ext.toLowerCase() : '';
+  }
+  if (type === 'image/jpg') return 'image/jpeg';
+  if (type === 'image/x-png') return 'image/png';
+  return type.startsWith('image/') ? type : '';
+}
+
+function transferImages(transfer) {
+  const files = Array.from(transfer?.files || []).filter(resolveImageMime);
+  const items = [];
+  for (const item of transfer?.items || []) {
+    if (item.kind !== 'file') continue;
+    const file = item.getAsFile();
+    if (!file) continue;
+    if (resolveImageMime(file)) items.push(file);
+    else if (resolveImageMime(item)) items.push(new File([file], file.name, { type: item.type }));
+  }
+  // Both lists normally describe the same files.
+  return items.length > files.length ? items : files;
+}
+
+function clipboardImages(clipboard) {
+  const files = transferImages(clipboard);
+  if (files.length) return files;
+  const html = clipboard.getData('text/html');
+  if (!html) return files;
+  const template = document.createElement('template');
+  template.innerHTML = html;
+  for (const img of template.content.querySelectorAll('img[src]')) {
+    const match = img.getAttribute('src').match(/^data:image\/(png|jpe?g|webp|gif);base64,([a-z0-9+/]+={0,2})$/i);
+    if (!match) continue;
+    const [, ext, data] = match;
+    const size = Math.floor(data.replace(/=+$/, '').length * 3 / 4);
+    files.push({ name: 'clipboard.' + ext, type: 'image/' + ext, size, data });
+    if (files.length > 6) break;
+  }
+  return files;
+}
+
+async function readImage(file, type) {
+  const raw = file.data || await new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(reader.result.slice(reader.result.indexOf(',') + 1));
+    reader.onerror = () => reject(new Error('图片读取失败'));
+    reader.readAsDataURL(file);
+  });
+  const dataUrl = 'data:' + type + ';base64,' + raw;
+  if (type !== 'image/bmp') return { name: file.name || 'screenshot.png', mimeType: type, dataUrl };
+  let png;
+  try {
+    const image = new Image();
+    await new Promise((resolve, reject) => {
+      image.onload = resolve;
+      image.onerror = reject;
+      image.src = dataUrl;
+    });
+    const canvas = document.createElement('canvas');
+    canvas.width = image.naturalWidth;
+    canvas.height = image.naturalHeight;
+    canvas.getContext('2d').drawImage(image, 0, 0);
+    png = canvas.toDataURL('image/png');
+    if (!png.startsWith('data:image/png;base64,')) throw new Error();
+  } catch {
+    throw new Error('BMP 转换失败，请先转为 PNG 再添加');
+  }
+  const size = Math.floor(png.split(',')[1].replace(/=+$/, '').length * 3 / 4);
+  if (size > 8 * 1024 * 1024) throw new Error('转换后的 PNG 超过 8 MB');
+  return { name: (file.name || 'screenshot').replace(/\.bmp$/i, '') + '.png', mimeType: 'image/png', dataUrl: png };
+}
+
+function queueImageFiles(files) {
+  if (state.submitting) { showToast('正在发送，请稍后添加图片', 'warn'); return state.imageReadQueue; }
+  const roomId = state.activeRoomId;
+  state.imageReadQueue = state.imageReadQueue.then(async () => {
+    for (const file of files) {
+      if (roomId !== state.activeRoomId) return;
+      const type = resolveImageMime(file);
+      if (!IMAGE_TYPES.includes(type)) { showToast('仅支持 PNG、JPEG、WebP、GIF、BMP 图片', 'error'); continue; }
+      if (!file.size || file.size > 8 * 1024 * 1024) { showToast('每张图片须为 1 字节至 8 MB', 'error'); continue; }
+      if (state.pendingImages.length >= 6) { showToast('每条消息最多 6 张图片', 'error'); break; }
+      try {
+        const image = await readImage(file, type);
+        if (roomId !== state.activeRoomId) return;
+        state.pendingImages.push(image);
+        renderPendingImages();
+      } catch (err) { showToast(err.message, 'error'); }
+    }
+  });
+  return state.imageReadQueue;
+}
+function bindImageComposer() {
+  const input = dom.composerInput;
+  const picker = document.getElementById('image-picker');
+  const container = input.closest('.composer');
+  document.getElementById('btn-add-image').onclick = () => picker.click();
+  picker.onchange = () => { queueImageFiles(Array.from(picker.files)); picker.value = ''; };
+  picker.accept = IMAGE_TYPES.join(',');
+  document.addEventListener('paste', (ev) => {
+    if (!ev.clipboardData || (ev.target !== input && ev.target?.closest?.('input, textarea, select'))) return;
+    const files = clipboardImages(ev.clipboardData);
+    if (!files.length) return;
+    if (!ev.clipboardData.getData('text/plain')) ev.preventDefault();
+    queueImageFiles(files);
+  });
+
+  const area = dom.roomView;
+  let dragDepth = 0;
+  const highlight = (ev) => {
+    ev.preventDefault();
+    if (ev.dataTransfer) ev.dataTransfer.dropEffect = 'copy';
+    container.classList.add('drag-over');
+  };
+  window.addEventListener('dragover', (ev) => ev.preventDefault());
+  window.addEventListener('drop', (ev) => ev.preventDefault());
+  area.addEventListener('dragenter', (ev) => { dragDepth++; highlight(ev); });
+  area.addEventListener('dragover', highlight);
+  area.addEventListener('dragleave', () => {
+    dragDepth = Math.max(0, dragDepth - 1);
+    if (!dragDepth) container.classList.remove('drag-over');
+  });
+  area.addEventListener('drop', (ev) => {
+    ev.preventDefault();
+    dragDepth = 0;
+    container.classList.remove('drag-over');
+    const files = transferImages(ev.dataTransfer);
+    if (files.length) queueImageFiles(files);
+    else showToast('当前宿主环境限制了直接拖入该文件，请点击「🖼 图片」按钮选择或使用 Ctrl+V 粘贴截图', 'warn');
+  });
+  const box = document.getElementById('image-lightbox');
+  const close = () => { box.hidden = true; box.querySelector('img').removeAttribute('src'); };
+  box.onclick = (ev) => { if (ev.target === box || ev.target.closest('button')) close(); };
+  document.addEventListener('keydown', (ev) => { if (ev.key === 'Escape') close(); });
+}
+
+function renderMessageAttachments(card, message) {
+  card.querySelector('.msg-attachments')?.remove();
+  if (!message.attachments?.length) return;
+  const grid = document.createElement('div'); grid.className = 'msg-attachments';
+  for (const att of message.attachments) {
+    const url = '/api/rooms/' + encodeURIComponent(message.roomId || state.activeRoomId) + '/attachments/' + encodeURIComponent(att.fileName);
+    const btn = document.createElement('button'); btn.type = 'button'; btn.title = att.name;
+    const img = document.createElement('img'); img.src = url; img.alt = att.name || '图片'; img.loading = 'lazy'; btn.append(img); btn.onclick = () => openImage(url); grid.append(btn);
+  }
+  card.append(grid);
+}
+
 async function init() {
   bindEvents();
   dom.diffDrawer.classList.toggle('collapsed', !state.drawerOpen);
   dom.btnToggleDrawer.classList.toggle('active', state.drawerOpen);
 
   await Promise.all([loadHealth(), loadRooms()]);
+  setInterval(refreshRoomIndicators, 4000);
+  document.addEventListener('visibilitychange', refreshRoomIndicators);
 }
 
 init();

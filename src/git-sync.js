@@ -7,6 +7,7 @@ import { promisify } from 'node:util';
 const execFileAsync = promisify(execFile);
 
 const MAX_DIFF_BYTES_PER_FILE = 24 * 1024;
+const MAX_DIFF_FILES = 100;
 const MAX_UNTRACKED_READ_BYTES = 32 * 1024;
 const MAX_NON_GIT_FILES = 2000;
 const MAX_NON_GIT_DEPTH = 8;
@@ -275,7 +276,8 @@ export async function inspectWorkspaceDiff(projectPath, previousSnapshot = null)
   const files = [];
   const fileFingerprints = {};
 
-  for (const line of rawLines) {
+  const omitted = Math.max(0, rawLines.length - MAX_DIFF_FILES);
+  for (const line of rawLines.slice(0, MAX_DIFF_FILES)) {
     const parsed = parsePorcelainLine(line);
     if (!parsed || !parsed.path) continue;
 
@@ -315,12 +317,14 @@ export async function inspectWorkspaceDiff(projectPath, previousSnapshot = null)
     });
   }
 
-  const summary = formatFilesSummary(files);
+  const limitNotice = omitted ? `仅检查前 ${MAX_DIFF_FILES} 个变更文件，另有 ${omitted} 个未展开。` : '';
+  const summary = [formatFilesSummary(files), limitNotice].filter(Boolean).join('\n');
   return {
     isGit: true,
     branch,
     files,
     summary,
+    limitNotice,
     _snapshot: {
       isGit: true,
       capturedAt: new Date().toISOString(),
@@ -381,7 +385,7 @@ export async function syncWorkspaceChanges(projectPath, previousSnapshot = null)
   }
 
   // Git workspace
-  const summaryParts = [];
+  const summaryParts = report.limitNotice ? [report.limitNotice] : [];
   let changed = false;
 
   if (!previousSnapshot || previousSnapshot.isGit !== true) {
@@ -439,7 +443,7 @@ export async function syncWorkspaceChanges(projectPath, previousSnapshot = null)
     const after = curFp[filePath];
     if (!before && after) {
       deltaFiles.push(`${after.status} ${filePath} (新增变更)`);
-    } else if (before && !after) {
+    } else if (before && !after && !report.limitNotice) {
       deltaFiles.push(`${filePath} (已恢复/提交)`);
     } else if (before && after && before.hash !== after.hash) {
       deltaFiles.push(`${after.status} ${filePath} (内容更新)`);
@@ -456,7 +460,7 @@ export async function syncWorkspaceChanges(projectPath, previousSnapshot = null)
   if (!changed) {
     return {
       changed: false,
-      summary: '自上次同步以来未检测到新的提交或工作区变更。',
+      summary: report.limitNotice || '自上次同步以来未检测到新的提交或工作区变更。',
       diff: publicDiff,
       snapshot: currentSnapshot,
     };

@@ -1,8 +1,13 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import crypto from 'node:crypto';
-import { DEFAULT_DATA_DIR } from '../store.js';
+import { DEFAULT_DATA_DIR, isPathWithin, normalizeProjectPath } from '../store.js';
 import { createSharedHub } from '../hub.js';
+import os from 'node:os';
+import { getAgyConversationInfo, writeAgyHostCache } from '../cli-detect.js';
+import { isPoisonedSessionReply } from '../adapters/base.js';
+
+export const AGY_HOOK_MAX_CHARS = 12000;
 
 export const DEFAULT_MAX_CHARS = 2400;
 
@@ -140,33 +145,75 @@ export function capMarkdown(markdown, maxChars = DEFAULT_MAX_CHARS) {
   return `${slice.trimEnd()}${TRUNCATION_POINTER}`.slice(0, limit);
 }
 
+function isDialogue(m) {
+  return ['human', 'agy', 'codex'].includes(m.sender) && (!m.kind || ['chat', 'sync'].includes(m.kind))
+    && (m.text?.trim() || m.attachments?.length || m.tools?.length)
+    && !isPoisonedSessionReply(m.text) && !/^⚠️?\s*.*执行出错/.test(m.text?.trim());
+}
+
+function dialogueLine(m, full = false) {
+  const role = { human: 'Human', agy: 'Antigravity', codex: 'Codex' }[m.sender] || m.sender;
+  const images = (m.attachments || []).map(a => full ? a.path || a.name : a.name || a.fileName);
+  const tools = (m.tools || []).slice(-4).map(t => compactLine([t.name, t.status, t.summary].filter(Boolean).join(' '), 90));
+  const details = [
+    images.length && '[Attached images: ' + images.join(', ') + ']',
+    tools.length && '[Tools: ' + tools.join(', ') + ']',
+  ].filter(Boolean).join(' ');
+  const text = full ? m.text || '' : compactLine(m.text, 1000);
+  return '**' + role + '** ' + [text, details].filter(Boolean).join(' ');
+}
+
+async function saveDesktopSync(hub, ctx) {
+  const dir = hub.store.getRoomDir(ctx.room.id);
+  const file = path.resolve(dir, 'desktop-sync-' + ctx.client + '.md');
+  const lines = ['# Kilonova · ' + ctx.room.name, ctx.snapshotAt, ''];
+  if (ctx.recentContext.length) {
+    lines.push('## Recent context', ...ctx.recentContext.map(m => dialogueLine(m, true)));
+  }
+  lines.push('## Unseen Kilonova Dialogue', ...ctx.unseenMessages.map(m => dialogueLine(m, true)));
+  await fs.mkdir(dir, { recursive: true });
+  const temp = file + '.' + crypto.randomUUID() + '.tmp';
+  try {
+    await fs.writeFile(temp, lines.join('\n\n'), { flag: 'wx', mode: 0o600 });
+    await fs.rename(temp, file);
+  } finally {
+    await fs.rm(temp, { force: true });
+  }
+  return file;
+}
+
 export function formatLayeredContext(ctx, { maxChars = DEFAULT_MAX_CHARS } = {}) {
-  const {
-    room,
-    client,
-    decisions = [],
-    openTasks = [],
-    leases = [],
-    recentHandoffs = [],
-    recentJobs = [],
-    unseenMessages = [],
-    unseenCount = 0,
-  } = ctx;
-
-  const peer = client === 'codex' ? 'Antigravity' : 'Codex';
-  const lines = [
-    `[Kilonova Shared Room: ${room.name}]`,
-    `Room: \`${room.id}\` · Path: \`${room.projectPath}\` · Peer: ${peer} · Mode: \`${room.roleMode}\``,
-  ];
-
-  if (decisions.length > 0) {
+  const { room, client, decisions = [], openTasks = [], leases = [], recentHandoffs = [], recentJobs = [] } = ctx;
+  const lastSync = ctx.cursorBefore?.updatedAt;
+  const ledgerChanged = !lastSync || isIsoAfter(ctx.ledger?.updatedAt, ctx.cursorBefore?.ledgerUpdatedAt);
+  const limit = Math.max(120, Number(maxChars) || DEFAULT_MAX_CHARS);
+  const header = '[Kilonova Shared Room: ' + compactLine(room.name, 80) + '] ' + room.id;
+  const pointer = ctx.syncFile ? '完整记录请优先用 read_file 读取 `' + ctx.syncFile + '`。' : '';
+  const footer = client === 'agy' ? pointer : [pointer, TRUNCATION_POINTER.trim()].filter(Boolean).join('\n');
+  const dialogue = (ctx.unseenMessages || []).filter(isDialogue);
+  const lines = [];
+  if (dialogue.length) {
+    lines.push('### Unseen Kilonova Dialogue (' + dialogue.length + ')');
+    // Allocate space newest-first, then display those messages chronologically.
+    const budget = limit - header.length - footer.length - lines[0].length - 6;
+    let remaining = Math.max(0, budget);
+    const selected = [];
+    for (const message of dialogue.slice(-16).reverse()) {
+      if (remaining < 30) break;
+      const line = compactLine(dialogueLine(message), Math.min(1100, remaining - 1));
+      selected.unshift(line);
+      remaining -= line.length + 1;
+    }
+    lines.push(...selected);
+  }
+  if (ledgerChanged && decisions.length > 0) {
     lines.push('', '### Decisions');
     for (const d of decisions.slice(-5)) {
       lines.push(`- **${compactLine(d.title, 70)}** (${d.author || 'system'}): ${compactLine(d.summary, 140)}`);
     }
   }
 
-  if (openTasks.length > 0) {
+  if (ledgerChanged && openTasks.length > 0) {
     lines.push('', '### Open Tasks');
     for (const t of openTasks.slice(-6)) {
       const owner = t.owner ? ` @${t.owner}` : '';
@@ -175,7 +222,7 @@ export function formatLayeredContext(ctx, { maxChars = DEFAULT_MAX_CHARS } = {})
     }
   }
 
-  if (leases.length > 0) {
+  if (leases.some(l => isIsoAfter(l.createdAt, lastSync))) {
     lines.push('', '### Active File Leases');
     for (const l of leases.slice(0, 6)) {
       const pats = Array.isArray(l.patterns) ? l.patterns.slice(0, 5).join(', ') : '';
@@ -184,7 +231,7 @@ export function formatLayeredContext(ctx, { maxChars = DEFAULT_MAX_CHARS } = {})
     }
   }
 
-  if (recentHandoffs.length > 0) {
+  if (ledgerChanged && recentHandoffs.length > 0) {
     lines.push('', '### Recent Handoffs');
     for (const h of recentHandoffs.slice(-4)) {
       const route = h.to ? `${h.from} -> ${h.to}` : h.from;
@@ -195,7 +242,7 @@ export function formatLayeredContext(ctx, { maxChars = DEFAULT_MAX_CHARS } = {})
     }
   }
 
-  if (recentJobs.length > 0) {
+  if (recentJobs.some(j => isIsoAfter(j.completedAt || j.startedAt, lastSync))) {
     lines.push('', '### Recent Worker Jobs');
     for (const j of recentJobs.slice(0, 4)) {
       const summary = j.error
@@ -205,28 +252,35 @@ export function formatLayeredContext(ctx, { maxChars = DEFAULT_MAX_CHARS } = {})
     }
   }
 
-  if (unseenMessages.length > 0) {
-    lines.push('', `### Unseen Messages (${unseenMessages.length}/${unseenCount})`);
-    for (const m of unseenMessages.slice(-6)) {
-      lines.push(`- **${m.sender || 'system'}**: ${compactLine(m.text, 160)}`);
-    }
-  }
-
-  lines.push('', 'Tip: Call `kilonova_room_sync(includeFullMessages=true)` for full history.');
-
-  return capMarkdown(lines.join('\n'), maxChars);
+  const content = [header, ...lines].join('\n');
+  if (!footer) return capMarkdown(content, limit);
+  if (footer.length + 30 >= limit) return capMarkdown(content + '\n' + footer, limit);
+  return content.slice(0, limit - footer.length - 2).trimEnd() + '\n\n' + footer;
 }
 
 function buildUserMarkdownBanner(ctx) {
-  const counts = [];
-  if (ctx.decisions?.length) counts.push(`${ctx.decisions.length} decision${ctx.decisions.length === 1 ? '' : 's'}`);
-  if (ctx.openTasks?.length) counts.push(`${ctx.openTasks.length} open task${ctx.openTasks.length === 1 ? '' : 's'}`);
-  if (ctx.leases?.length) counts.push(`${ctx.leases.length} lease${ctx.leases.length === 1 ? '' : 's'}`);
-  if (ctx.recentHandoffs?.length) counts.push(`${ctx.recentHandoffs.length} handoff${ctx.recentHandoffs.length === 1 ? '' : 's'}`);
-  if (ctx.unseenCount) counts.push(`${ctx.unseenCount} new msg${ctx.unseenCount === 1 ? '' : 's'}`);
-
-  const detail = counts.length > 0 ? counts.join(', ') : 'room bound';
-  return `**Kilonova** · synced \`${ctx.room.name}\` (${detail})`;
+  const dialogue = (ctx.unseenMessages || []).filter(isDialogue);
+  const escape = value => String(value || '').replace(/([\\`*_<>\[\]])/g, '\\$1');
+  const roomLabel = escape(compactLine(ctx.room.name, 60));
+  let headline;
+  if (dialogue.length > 0) {
+    headline = '**Kilonova · ' + roomLabel + '** · 同步 ' + dialogue.length + ' 条对话';
+  } else {
+    const counts = [];
+    if (ctx.decisions?.length) counts.push(ctx.decisions.length + ' 项决策');
+    if (ctx.openTasks?.length) counts.push(ctx.openTasks.length + ' 项任务');
+    if (ctx.recentHandoffs?.length) counts.push(ctx.recentHandoffs.length + ' 条交接');
+    headline = '**Kilonova · ' + roomLabel + '** · ' + (counts.length ? '同步 ' + counts.join('、') : '已同步房间上下文');
+  }
+  const lines = [headline];
+  for (const m of dialogue.slice(-4)) {
+    lines.push('- **' + ({ human: '你', agy: 'Antigravity', codex: 'Codex' }[m.sender] || m.sender) + '** ' +
+      escape(compactLine(m.text || (m.attachments?.length ? '附带图片' : '工具记录'), 105)));
+  }
+  if (ctx.syncFile) {
+    lines.push('', '完整记录 `' + ctx.syncFile + '`');
+  }
+  return lines.join('\n');
 }
 
 export function buildHookPayload({ client, event, markdown, userMarkdown }) {
@@ -281,10 +335,111 @@ function getSessionId(client, stdinObj) {
   return text || null;
 }
 
+const EPHEMERAL_SIDE_COMMAND_RE = /^(?:@\[[^\]]+\]\s*)*\/(?:btw|side)(?:\s|$|:|：)/i;
+const SUPPRESS_STOP_TTL_MS = 15 * 60 * 1000;
+
 function extractUserInput(value) {
   const raw = typeof value === 'string' ? value : String(value ?? '');
   const tagged = raw.match(/<USER_REQUEST>([\s\S]*?)<\/USER_REQUEST>/i);
   return (tagged ? tagged[1] : raw).trim();
+}
+
+export function isEphemeralSidePrompt(value) {
+  const clean = extractUserInput(value);
+  return EPHEMERAL_SIDE_COMMAND_RE.test(clean);
+}
+
+export function isEphemeralSideEvent(stdinObj) {
+  if (!stdinObj || typeof stdinObj !== 'object') return false;
+  if (
+    stdinObj.isSide === true ||
+    stdinObj.isSideQuestion === true ||
+    stdinObj.isBtw === true ||
+    stdinObj.ephemeral === true
+  ) {
+    return true;
+  }
+  const tagFields = [
+    stdinObj.mode,
+    stdinObj.turnKind,
+    stdinObj.turn_kind,
+    stdinObj.chatMode,
+    stdinObj.chat_mode,
+    stdinObj.source,
+    stdinObj.command,
+    stdinObj.slashCommand,
+    stdinObj.slash_command,
+  ];
+  for (const field of tagFields) {
+    if (typeof field !== 'string') continue;
+    const norm = field.trim().toLowerCase().replace(/^\//, '');
+    if (norm === 'btw' || norm === 'side' || norm === 'side_question' || norm === 'side-question') {
+      return true;
+    }
+  }
+  return false;
+}
+
+function getMirrorStatePath(hub, roomId) {
+  if (!hub?.store || typeof hub.store.getRoomDir !== 'function') return null;
+  return path.join(hub.store.getRoomDir(roomId), 'mirror-state.json');
+}
+
+async function readMirrorState(hub, roomId) {
+  const filePath = getMirrorStatePath(hub, roomId);
+  if (!filePath) return {};
+  try {
+    const parsed = JSON.parse(await fs.readFile(filePath, 'utf8'));
+    return parsed && typeof parsed === 'object' ? parsed : {};
+  } catch {
+    return {};
+  }
+}
+
+async function setSuppressNextStop(hub, roomId, client, sessionId, suppress) {
+  const filePath = getMirrorStatePath(hub, roomId);
+  if (!filePath) return;
+  const clientKey = client === 'codex' ? 'codex' : 'agy';
+  const state = await readMirrorState(hub, roomId);
+  if (suppress) {
+    state[clientKey] = {
+      suppressNextStop: {
+        sessionId: sessionId || null,
+        at: Date.now(),
+      },
+    };
+  } else if (state[clientKey]?.suppressNextStop) {
+    delete state[clientKey].suppressNextStop;
+  } else {
+    return;
+  }
+  try {
+    await fs.mkdir(path.dirname(filePath), { recursive: true });
+    await fs.writeFile(filePath, JSON.stringify(state, null, 2), 'utf8');
+  } catch {
+    // Non-fatal: mirror suppression state is best-effort
+  }
+}
+
+async function consumeSuppressNextStop(hub, roomId, client, sessionId) {
+  const filePath = getMirrorStatePath(hub, roomId);
+  if (!filePath) return false;
+  const clientKey = client === 'codex' ? 'codex' : 'agy';
+  const state = await readMirrorState(hub, roomId);
+  const entry = state[clientKey]?.suppressNextStop;
+  if (!entry) return false;
+
+  const fresh = typeof entry.at === 'number' && Date.now() - entry.at <= SUPPRESS_STOP_TTL_MS;
+  const sessionMatches = !entry.sessionId || !sessionId || entry.sessionId === sessionId;
+  if (!fresh || sessionMatches) {
+    delete state[clientKey].suppressNextStop;
+    try {
+      await fs.writeFile(filePath, JSON.stringify(state, null, 2), 'utf8');
+    } catch {
+      // ignore
+    }
+  }
+  return Boolean(fresh && sessionMatches);
 }
 
 function textFromTranscriptRecord(record) {
@@ -386,17 +541,31 @@ async function advanceMirrorCursorSafely(hub, roomId, client, prevCount) {
   const update = async () => {
     const ledger = await hub.store.readLedger(roomId);
     if (!ledger || typeof ledger !== 'object') return;
-    if (!ledger.cursors || typeof ledger.cursors !== 'object') {
-      ledger.cursors = {};
+    let changed = false;
+    for (const key of ['cursors', 'desktopCursors']) {
+      if (!ledger[key] || typeof ledger[key] !== 'object') {
+        if (key === 'cursors') ledger[key] = {};
+        else continue;
+      }
+      const cur = ledger[key][clientKey];
+      if (!cur) {
+        if (key === 'cursors' && prevCount === 0) {
+          ledger[key][clientKey] = { messageSeq: nextCount, ledgerUpdatedAt: null, updatedAt: null };
+          changed = true;
+        }
+        continue;
+      }
+      // Only bump messageSeq when the client was already caught up to prevCount,
+      // so unread peer messages and ledgerUpdatedAt are never swallowed.
+      if ((cur.messageSeq || 0) >= prevCount) {
+        ledger[key][clientKey] = {
+          ...cur,
+          messageSeq: nextCount,
+        };
+        changed = true;
+      }
     }
-    const cur = ledger.cursors[clientKey] || { messageSeq: 0, ledgerUpdatedAt: null, updatedAt: null };
-    // Only bump messageSeq when the client was already caught up to prevCount,
-    // so unread peer messages and ledgerUpdatedAt are never swallowed.
-    if ((cur.messageSeq || 0) >= prevCount) {
-      ledger.cursors[clientKey] = {
-        ...cur,
-        messageSeq: nextCount,
-      };
+    if (changed) {
       await hub.store.writeLedger(roomId, ledger);
     }
   };
@@ -413,30 +582,55 @@ async function mirrorDesktopEvent(hub, room, client, event, stdinObj) {
   const prevCount = (await hub.store.getMessages(room.id)).length;
   let wrote = false;
 
+  if (isEphemeralSideEvent(stdinObj)) {
+    if (event === 'pre-invocation' || event === 'user-prompt') {
+      await setSuppressNextStop(hub, room.id, client, sessionId, true);
+    } else if (event === 'stop') {
+      await consumeSuppressNextStop(hub, room.id, client, sessionId);
+    }
+    return false;
+  }
+
   if (client === 'agy' && event === 'pre-invocation'
     && (!stdinObj || stdinObj.invocationNum === undefined || Number(stdinObj.invocationNum) === 0)) {
+    const userText = extractUserInput(stdinObj?.lastUserInput);
+    if (isEphemeralSidePrompt(userText)) {
+      await setSuppressNextStop(hub, room.id, client, sessionId, true);
+      return false;
+    }
+    await setSuppressNextStop(hub, room.id, client, sessionId, false);
     wrote = await mirrorMessage(hub, room, {
       client,
       sender: 'human',
       role: 'human',
       target: 'agy',
-      text: extractUserInput(stdinObj?.lastUserInput),
+      text: userText,
       sessionId,
     }) || wrote;
   }
 
   if (client === 'codex' && event === 'user-prompt') {
+    const userText = extractUserInput(stdinObj?.prompt ?? stdinObj?.lastUserInput);
+    if (isEphemeralSidePrompt(userText)) {
+      await setSuppressNextStop(hub, room.id, client, sessionId, true);
+      return false;
+    }
+    await setSuppressNextStop(hub, room.id, client, sessionId, false);
     wrote = await mirrorMessage(hub, room, {
       client,
       sender: 'human',
       role: 'human',
       target: 'codex',
-      text: stdinObj?.prompt ?? stdinObj?.lastUserInput,
+      text: userText,
       sessionId,
     }) || wrote;
   }
 
   if (event === 'stop' && client === 'agy') {
+    const suppressed = await consumeSuppressNextStop(hub, room.id, client, sessionId);
+    if (suppressed || isEphemeralSidePrompt(stdinObj?.lastUserInput)) {
+      return false;
+    }
     const records = await readJsonl(stdinObj?.transcriptPath);
     let userIndex = -1;
     let userStepIndex = null;
@@ -448,6 +642,9 @@ async function mirrorDesktopEvent(hub, room, client, event, stdinObj) {
         userText = extractUserInput(textFromTranscriptRecord(records[i]));
         break;
       }
+    }
+    if (userIndex >= 0 && isEphemeralSidePrompt(userText)) {
+      return false;
     }
     if (userIndex >= 0) {
       wrote = await mirrorMessage(hub, room, {
@@ -480,11 +677,29 @@ async function mirrorDesktopEvent(hub, room, client, event, stdinObj) {
   }
 
   if (event === 'stop' && client === 'codex') {
+    const suppressed = await consumeSuppressNextStop(hub, room.id, client, sessionId);
+    if (suppressed || isEphemeralSidePrompt(stdinObj?.prompt ?? stdinObj?.lastUserInput)) {
+      return false;
+    }
+    const transcriptPath = stdinObj?.transcript_path || stdinObj?.transcriptPath;
+    let transcriptRecords = null;
+    if (transcriptPath) {
+      transcriptRecords = await readJsonl(transcriptPath);
+      for (let i = transcriptRecords.length - 1; i >= 0; i -= 1) {
+        const record = transcriptRecords[i];
+        const role = record?.role || record?.message?.role || record?.type;
+        if (role === 'user' || role === 'USER' || role === 'user_message' || role === 'USER_INPUT') {
+          if (isEphemeralSidePrompt(textFromTranscriptRecord(record))) {
+            return false;
+          }
+          break;
+        }
+      }
+    }
     let reply = stdinObj?.last_assistant_message ?? stdinObj?.lastAssistantMessage;
-    if (!reply && (stdinObj?.transcript_path || stdinObj?.transcriptPath)) {
-      const records = await readJsonl(stdinObj.transcript_path || stdinObj.transcriptPath);
-      for (let i = records.length - 1; i >= 0; i -= 1) {
-        const record = records[i];
+    if (!reply && transcriptRecords) {
+      for (let i = transcriptRecords.length - 1; i >= 0; i -= 1) {
+        const record = transcriptRecords[i];
         const role = record?.role || record?.message?.role || record?.type;
         if (role === 'assistant' || role === 'ASSISTANT' || role === 'assistant_message') {
           reply = textFromTranscriptRecord(record);
@@ -508,13 +723,147 @@ async function mirrorDesktopEvent(hub, room, client, event, stdinObj) {
   return wrote;
 }
 
+function getRoomDesktopSessionId(room, client) {
+  if (!room || typeof room !== 'object') return null;
+  if (room.sessions && typeof room.sessions === 'object' && room.sessions[client]) {
+    const id = room.sessions[client].desktopId;
+    return typeof id === 'string' && id.trim() ? id.trim() : null;
+  }
+  const legacyField = client === 'agy' ? 'agySessionId' : 'codexSessionId';
+  const legacy = room[legacyField];
+  return typeof legacy === 'string' && legacy.trim() ? legacy.trim() : null;
+}
+
+async function findRoomsMatchingCwd(hub, candidate) {
+  if (typeof hub.findRoomsByPath === 'function') {
+    const res = await hub.findRoomsByPath(candidate);
+    return Array.isArray(res) ? res : [];
+  }
+  if (hub.store && typeof hub.store.findRoomsByPath === 'function') {
+    const res = await hub.store.findRoomsByPath(candidate);
+    return Array.isArray(res) ? res : [];
+  }
+  if (hub.store && typeof hub.store.listRooms === 'function') {
+    const rooms = await hub.store.listRooms();
+    let bestLen = -1;
+    let matches = [];
+    for (const room of rooms) {
+      if (!room?.projectPath || !isPathWithin(candidate, room.projectPath)) continue;
+      const len = normalizeProjectPath(room.projectPath).length;
+      if (len > bestLen) {
+        bestLen = len;
+        matches = [room];
+      } else if (len === bestLen) {
+        matches.push(room);
+      }
+    }
+    return matches;
+  }
+  const single = typeof hub.findRoomByCwd === 'function' ? await hub.findRoomByCwd(candidate) : null;
+  return single ? [single] : [];
+}
+
+async function desktopParent(id, env, dataDir) {
+  const file = path.join(os.homedir(), '.gemini', 'antigravity', 'conversation_summaries.db');
+  if (await fileExists(file)) {
+    let db;
+    try {
+      const { DatabaseSync } = await import('node:sqlite');
+      db = new DatabaseSync(file, { readOnly: true });
+      const row = db.prepare('SELECT parent_id FROM conversation_parents WHERE conversation_id = ?').get(id);
+      if (row?.parent_id) return row.parent_id;
+    } catch {
+      // Node versions without SQLite and older Desktop schemas use the host API.
+    } finally {
+      db?.close();
+    }
+  }
+  const info = await getAgyConversationInfo(id, { env, dataDir, timeoutMs: 650 });
+  return info?.metadata?.parentConversationId || info?.conversation?.metadata?.parentConversationId || null;
+}
+
+async function resolveHookRoom(hub, normClient, sessionId, candidates, resolveParent) {
+  // 1. Exact desktop session binding always wins
+  if (sessionId) {
+    let matched = null;
+    if (typeof hub.findRoomByDesktopSession === 'function') {
+      matched = await hub.findRoomByDesktopSession(normClient, sessionId);
+    } else if (hub.store && typeof hub.store.findRoomByDesktopSession === 'function') {
+      matched = await hub.store.findRoomByDesktopSession(normClient, sessionId);
+    } else if (hub.store && typeof hub.store.listRooms === 'function') {
+      const rooms = await hub.store.listRooms();
+      matched = rooms.find((room) => getRoomDesktopSessionId(room, normClient) === sessionId) || null;
+    }
+    if (matched) {
+      return { room: matched, reason: 'matched-desktop-session' };
+    }
+  }
+
+  if (normClient === 'agy' && sessionId && hub.findRoomByDesktopSession && hub.bindDesktopSession) {
+    const visited = new Set([sessionId]);
+    let id = sessionId;
+    while (visited.size <= 24) {
+      id = await resolveParent(id);
+      if (!id || visited.has(id)) break;
+      visited.add(id);
+      const ancestor = await hub.findRoomByDesktopSession('agy', id);
+      if (!ancestor) continue;
+      const room = await hub.bindDesktopSession(ancestor.id, 'agy', sessionId);
+      return { room, reason: 'matched-forked-desktop-session' };
+    }
+  }
+
+  // 2. Fallback to cwd with strict anti-cross-talk guards when a desktop sessionId is present
+  for (const candidate of candidates) {
+    const matchingRooms = await findRoomsMatchingCwd(hub, candidate);
+    if (matchingRooms.length === 0) continue;
+
+    if (!sessionId) {
+      return { room: matchingRooms[0], reason: 'matched-cwd-no-session' };
+    }
+
+    if (matchingRooms.length > 1) {
+      return {
+        room: null,
+        reason: 'ambiguous-multi-room-for-unbound-session',
+      };
+    }
+
+    const onlyRoom = matchingRooms[0];
+    const boundDesktopId = getRoomDesktopSessionId(onlyRoom, normClient);
+    if (boundDesktopId && boundDesktopId !== sessionId) {
+      return {
+        room: null,
+        reason: 'session-bound-to-different-conversation',
+      };
+    }
+
+    // Single room in directory with no desktop session bound yet for this client -> auto-claim cleanly
+    if (!boundDesktopId) {
+      if (typeof hub.bindDesktopSession === 'function') {
+        const claimed = await hub.bindDesktopSession(onlyRoom.id, normClient, sessionId).catch(() => null);
+        return { room: claimed || onlyRoom, reason: 'claimed-unbound-single-room' };
+      }
+      if (hub.store && typeof hub.store.bindDesktopSession === 'function') {
+        const claimed = await hub.store.bindDesktopSession(onlyRoom.id, normClient, sessionId).catch(() => null);
+        return { room: claimed || onlyRoom, reason: 'claimed-unbound-single-room' };
+      }
+    }
+
+    return { room: onlyRoom, reason: 'matched-single-room' };
+  }
+
+  return { room: null, reason: 'unbound-directory' };
+}
+
 export async function runHook({
   client,
   event,
   cwd,
   dataDir = DEFAULT_DATA_DIR,
   stdinText = '',
-  maxChars = DEFAULT_MAX_CHARS,
+  maxChars,
+  resolveParent = desktopParent,
   hub: injectedHub = null,
   env = process.env,
 } = {}) {
@@ -532,6 +881,23 @@ export async function runHook({
     };
   }
 
+  // Never mirror or re-inject context into Kilonova's own spawned worker/relay child processes.
+  if (env?.KILONOVA_INTERNAL_CHILD === '1') {
+    return {
+      exitCode: 0,
+      stdout: '',
+      matched: false,
+      injected: false,
+      skipped: true,
+      reason: 'internal-kilonova-child',
+    };
+  }
+
+  const hostDir = injectedHub?.dataDir || dataDir;
+  const hasHost = normClient === 'agy' && env?.ANTIGRAVITY_LS_ADDRESS && env?.ANTIGRAVITY_CSRF_TOKEN;
+  if (hasHost && (injectedHub || await fileExists(path.resolve(hostDir)))) {
+    await writeAgyHostCache(hostDir, { env }).catch(() => {});
+  }
   const stdinObj = parseStdinJson(stdinText);
 
   // Debounce Antigravity mid-turn PreInvocation calls (invocationNum > 0)
@@ -568,32 +934,32 @@ export async function runHook({
 
   const hub = injectedHub || createSharedHub({ dataDir });
   const candidates = collectCandidateCwds(cwd, stdinObj);
-
-  let matchedRoom = null;
   const sessionId = getSessionId(normClient, stdinObj);
-  if (sessionId && hub.store && typeof hub.store.listRooms === 'function') {
-    const rooms = await hub.store.listRooms();
-    const sessionField = normClient === 'agy' ? 'agySessionId' : 'codexSessionId';
-    matchedRoom = rooms.find((room) => String(room?.[sessionField] || '') === sessionId) || null;
-  }
-  for (const candidate of candidates) {
-    if (matchedRoom) break;
-    matchedRoom = await hub.findRoomByCwd(candidate);
-    if (matchedRoom) break;
-  }
 
-  // Strict multi-project isolation: unbound workspace -> immediate empty stdout, exit 0
+  const resolved = await resolveHookRoom(hub, normClient, sessionId, candidates,
+    id => resolveParent(id, env, hostDir));
+  const matchedRoom = resolved.room;
+
+  // Strict multi-project & multi-room isolation: unbound or ambiguous -> immediate empty stdout, exit 0
   if (!matchedRoom) {
     return {
       exitCode: 0,
       stdout: '',
       matched: false,
       injected: false,
-      reason: 'unbound-directory',
+      reason: resolved.reason || 'unbound-directory',
     };
   }
 
-  if (matchedRoom.mirrorDesktopChat !== false && env?.KILONOVA_INTERNAL_CHILD !== '1') {
+  // Opportunistically cache live Antigravity LS credentials & projectPath -> projectId for bound rooms
+  if (hasHost && env.ANTIGRAVITY_PROJECT_ID) {
+    await writeAgyHostCache(hub.dataDir || dataDir, {
+      env,
+      projectPath: matchedRoom.projectPath,
+    }).catch(() => {});
+  }
+
+  if (matchedRoom.mirrorDesktopChat !== false) {
     await mirrorDesktopEvent(hub, matchedRoom, normClient, normEvent, stdinObj);
   }
 
@@ -610,34 +976,21 @@ export async function runHook({
     };
   }
 
-  // Peek first without advancing cursor so we only write/advance if there is something to inject
-  const peekCtx = await hub.getIncrementalContext(matchedRoom.id, normClient, {
-    includeFullMessages: false,
-    maxMessages: 8,
-    advanceCursor: false,
-    includeDiff: false,
+  const ctx = await hub.getIncrementalContext(matchedRoom.id, normClient, {
+    desktopSync: true, advanceCursor: false, includeDiff: false,
   });
-
-  if (!hasIncrementalDelta(peekCtx, normEvent)) {
+  const forked = resolved.reason === 'matched-forked-desktop-session';
+  if (!forked && !hasIncrementalDelta(ctx, normEvent)) {
     return {
-      exitCode: 0,
-      stdout: '',
-      matched: true,
-      injected: false,
-      roomId: matchedRoom.id,
-      reason: 'no-unseen-updates',
+      exitCode: 0, stdout: '', matched: true, injected: false,
+      roomId: matchedRoom.id, reason: 'no-unseen-updates',
     };
   }
 
-  // Advance cursor now that we are injecting updates
-  const ctx = await hub.getIncrementalContext(matchedRoom.id, normClient, {
-    includeFullMessages: false,
-    maxMessages: 8,
-    advanceCursor: true,
-    includeDiff: false,
+  ctx.syncFile = await saveDesktopSync(hub, ctx);
+  const markdown = formatLayeredContext(ctx, {
+    maxChars: maxChars ?? (normClient === 'agy' ? AGY_HOOK_MAX_CHARS : DEFAULT_MAX_CHARS),
   });
-
-  const markdown = formatLayeredContext(ctx, { maxChars });
   const userMarkdown = buildUserMarkdownBanner(ctx);
   const payload = buildHookPayload({
     client: normClient,
@@ -646,9 +999,13 @@ export async function runHook({
     userMarkdown,
   });
 
+  const stdout = payload ? JSON.stringify(payload) : '';
+  if (stdout) await hub.acknowledgeDesktopSync(ctx);
   return {
     exitCode: 0,
-    stdout: payload ? JSON.stringify(payload) : '',
+    stdout,
+    reason: resolved.reason,
+    syncFile: ctx.syncFile,
     matched: true,
     injected: Boolean(payload),
     roomId: matchedRoom.id,

@@ -202,7 +202,7 @@
       display: flex;
       flex-direction: column;
       gap: 4px;
-      max-height: 200px;
+      max-height: clamp(110px, 28vh, 220px);
       overflow-y: auto;
     }
     .room-item {
@@ -312,11 +312,24 @@
 
     .cfg-grid {
       display: grid;
-      grid-template-columns: 1.3fr 0.9fr;
+      grid-template-columns: 30px minmax(0, 1fr);
+      align-items: center;
+      font-size: 11px;
+      color: var(--text-muted);
       gap: 6px;
     }
 
+    .room-signal { flex: none; width: 7px; height: 7px; border-radius: 50%; background: #38bdf8; }
+    .room-signal.running { background: var(--agy); animation: pulse 2s ease-in-out infinite; }
+    .room-signal.running.codex { background: var(--codex); }
+    .room-signal.approval { background: var(--warn); width: auto; height: auto; border-radius: 9px;
+      padding: 1px 5px; font: 700 11px/14px var(--font-sans); color: #291900; }
+    .history-more { display: block; margin: 0 auto 8px; border: 0; padding: 6px 12px;
+      background: transparent; color: var(--text-secondary); font-size: 12px; cursor: pointer; }
+    .history-more:hover { color: var(--agy); }
+    .history-more:disabled { opacity: .55; cursor: wait; }
     .compact-select, .field-input {
+      min-width: 0;
       width: 100%;
       height: 28px;
       padding: 0 7px;
@@ -518,6 +531,31 @@
       grid-template-columns: 1fr 1.4fr;
       gap: 8px;
     }
+    .path-input-group {
+      display: flex;
+      align-items: stretch;
+      gap: 6px;
+      min-width: 0;
+    }
+    .path-input-group .field-input {
+      flex: 1;
+      min-width: 0;
+    }
+    .btn-browse-folder {
+      flex-shrink: 0;
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      padding: 0 10px;
+      white-space: nowrap;
+    }
+    @media (max-width: 859px) {
+      .topbar-row { flex-wrap: wrap; }
+      .topbar-left { flex: 1 0 min(240px, 100%); }
+      .room-select { max-width: none; min-width: 0; }
+      .topbar-actions { flex-wrap: wrap; max-width: 100%; }
+    }
+
     @media (max-width: 560px) {
       .field-grid { grid-template-columns: 1fr; }
     }
@@ -547,6 +585,7 @@
     }
 
     .stream {
+      overflow-anchor: none;
       flex: 1;
       overflow-y: auto;
       padding: 14px 14px 20px;
@@ -1017,9 +1056,35 @@
       opacity: 0.75;
       animation: blink 0.9s steps(2) infinite;
     }
+    @media (prefers-reduced-motion: reduce) {
+      .room-signal, .status-pill .dot, .spinner, .cursor { animation: none !important; }
+      .room-item, .btn, .steps-chev { transition: none; }
+    }
     @keyframes spin { to { transform: rotate(360deg); } }
     @keyframes pulse { 0%, 100% { opacity: 1; } 50% { opacity: 0.35; } }
     @keyframes blink { 0%, 100% { opacity: 0.8; } 50% { opacity: 0; } }
+
+/* Image input and message previews */
+.pending-images,.msg-attachments { display:flex; flex-wrap:wrap; gap:8px; margin:8px 0; }
+.pending-images:empty,.msg-attachments:empty { display:none; }
+.pending-image { position:relative; display:inline-flex; }
+.pending-image button,.msg-attachments button { padding:0; border:1px solid #64748b; border-radius:8px; background:transparent; cursor:pointer; overflow:hidden; }
+.pending-image img,.msg-attachments img { display:block; width:92px; height:76px; object-fit:cover; }
+.pending-image .remove-image { position:absolute; top:-5px; right:-5px; width:22px; height:22px; border-radius:50%; background:#1e293b; color:white; }
+.composer-box.drag-over { outline:2px solid #22d3ee; outline-offset:-2px; background:rgba(34,211,238,.14); }
+.image-lightbox { position:fixed; inset:0; z-index:10000; background:rgba(0,0,0,.88); display:flex; align-items:center; justify-content:center; }
+.image-lightbox[hidden] { display:none; }
+.image-lightbox img { max-width:94vw; max-height:90vh; object-fit:contain; }
+.image-lightbox>button { position:absolute; right:20px; top:14px; font-size:30px; color:white; background:#1e293b; border:0; border-radius:6px; cursor:pointer; }
+
+    #settings-dialog { background:var(--bg-sidebar); color:var(--text-primary); border:1px solid var(--border); border-radius:14px; width:min(760px,94vw); max-height:90vh; padding:20px; }
+    #settings-dialog::backdrop { background:#0009; }
+    .settings-grid { display:grid; grid-template-columns:1fr 1fr; gap:12px; margin:12px 0; }
+    .settings-grid label { display:flex; flex-direction:column; gap:5px; font-size:12px; }
+    .settings-grid input,.settings-grid textarea,.settings-grid select { width:100%; box-sizing:border-box; background:var(--bg-sidebar); color:inherit; border:1px solid var(--border); padding:7px; border-radius:6px; }
+    .provider-row { padding:10px 0; border-bottom:1px solid var(--border); overflow-wrap:anywhere; }
+    .provider-actions { display:flex; gap:6px; margin-top:6px; }
+    @media(max-width:500px) { .settings-grid { grid-template-columns:1fr; } #settings-dialog { padding:12px; } }
   </style>
 </head>
 <body>
@@ -1027,7 +1092,7 @@
     <!-- ==================== WIDE LEFT WORKSPACE SIDEBAR (>= 860px) ==================== -->
     <aside class="wide-sidebar" id="wide-sidebar" aria-label="Kilonova 工作区控制栏">
       <div class="sb-brand">
-        <div class="sb-brand-left">
+        <button class="btn btn-sm" type="button" data-open-settings>⚙ 设置</button><div class="sb-brand-left">
           <div class="brand-icon">
             <svg width="16" height="16" viewBox="0 0 44 44" fill="none" aria-hidden="true">
               <circle cx="14" cy="23" r="6" fill="#22D3EE" />
@@ -1101,9 +1166,12 @@
               <span class="cli-pill"><span class="dot" id="sb-dot-agy"></span>agy</span>
             </div>
             <div class="cfg-grid">
-              <select class="compact-select" data-model-select="agyModel" aria-label="Antigravity 模型"></select>
-              <select class="compact-select" data-effort-select="agyEffort" aria-label="Antigravity 思考程度"></select>
+              <span>来源</span><select class="compact-select" data-provider-select="agy" aria-label="agy API 来源"></select>
+            <span>模型</span><select class="compact-select" data-model-select="agyModel" aria-label="Antigravity 模型"></select>
+              <span>思考</span><select class="compact-select" data-effort-select="agyEffort" aria-label="Antigravity 思考程度"></select>
             </div>
+            <div style="font-size:10.5px;color:var(--text-muted);font-family:var(--mono)" id="sb-bind-agy">桌面绑定：未绑定</div>
+            <div style="font-size:10.5px;color:var(--text-muted);line-height:1.4" id="sb-sync-agy"></div>
             <div class="hidden" data-model-hint="agy" style="font-size:10.8px;color:var(--warn);line-height:1.4"></div>
           </div>
 
@@ -1113,9 +1181,12 @@
               <span class="cli-pill"><span class="dot" id="sb-dot-codex"></span>codex</span>
             </div>
             <div class="cfg-grid">
-              <select class="compact-select" data-model-select="codexModel" aria-label="Codex 模型"></select>
-              <select class="compact-select" data-effort-select="codexEffort" aria-label="Codex 思考程度"></select>
+              <span>来源</span><select class="compact-select" data-provider-select="codex" aria-label="codex API 来源"></select>
+            <span>模型</span><select class="compact-select" data-model-select="codexModel" aria-label="Codex 模型"></select>
+              <span>思考</span><select class="compact-select" data-effort-select="codexEffort" aria-label="Codex 思考程度"></select>
             </div>
+            <div style="font-size:10.5px;color:var(--text-muted);font-family:var(--mono)" id="sb-bind-codex">桌面绑定：未绑定</div>
+            <div style="font-size:10.5px;color:var(--text-secondary);line-height:1.4" id="sb-sync-codex"></div>
             <div class="hidden" data-model-hint="codex" style="font-size:10.8px;color:var(--warn);line-height:1.4"></div>
           </div>
         </div>
@@ -1148,6 +1219,7 @@
                 </svg>
               </div>
               <select class="room-select" id="room-select" aria-label="切换协作房间"></select>
+              <span id="room-activity" role="img" hidden></span>
               <button type="button" class="btn btn-primary btn-sm" data-open-create="1">+ 新建</button>
             </div>
 
@@ -1175,7 +1247,7 @@
         </div>
 
         <!-- Narrow Side Pane Quick Controls Strip (always visible on < 860px!) -->
-        <div class="quick-strip narrow-only" id="narrow-quick-strip">
+        <div class="quick-strip narrow-only" id="narrow-quick-strip"><button class="q-pill" type="button" data-open-settings>⚙ 设置</button>
           <button type="button" class="q-pill" id="q-role">规划+实现</button>
           <button type="button" class="q-pill" id="q-perm">沙箱审批</button>
           <button type="button" class="q-pill" id="q-lang" title="切换 Antigravity 与 Codex 对话语言">中文</button>
@@ -1206,7 +1278,13 @@
         </div>
         <div class="field-grid">
           <input type="text" class="field-input" id="create-name" placeholder="房间名称（如：面板重构、登录排查）" />
-          <input type="text" class="field-input" id="create-path" placeholder="项目文件夹绝对路径 *" required />
+          <div class="path-input-group">
+            <input type="text" class="field-input" id="create-path" placeholder="项目文件夹绝对路径 *" required />
+            <button type="button" class="btn btn-sm btn-browse-folder" id="btn-create-browse" title="打开系统文件夹选择器">
+              <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"></path></svg>
+              <span>选择文件夹</span>
+            </button>
+          </div>
         </div>
         <div style="display:flex;justify-content:flex-end;gap:7px">
           <button type="button" class="btn btn-sm" id="btn-create-cancel">取消</button>
@@ -1223,16 +1301,18 @@
         <div class="agent-cfg agy">
           <div class="agent-cfg-head"><span>Antigravity</span></div>
           <div class="cfg-grid">
-            <select class="compact-select" data-model-select="agyModel" aria-label="Antigravity 模型"></select>
-            <select class="compact-select" data-effort-select="agyEffort" aria-label="Antigravity 思考程度"></select>
+            <span>来源</span><select class="compact-select" data-provider-select="agy" aria-label="agy API 来源"></select>
+            <span>模型</span><select class="compact-select" data-model-select="agyModel" aria-label="Antigravity 模型"></select>
+            <span>思考</span><select class="compact-select" data-effort-select="agyEffort" aria-label="Antigravity 思考程度"></select>
           </div>
           <div class="hidden" data-model-hint="agy" style="font-size:10.8px;color:var(--warn);line-height:1.4"></div>
         </div>
         <div class="agent-cfg codex">
           <div class="agent-cfg-head"><span>Codex</span></div>
           <div class="cfg-grid">
-            <select class="compact-select" data-model-select="codexModel" aria-label="Codex 模型"></select>
-            <select class="compact-select" data-effort-select="codexEffort" aria-label="Codex 思考程度"></select>
+            <span>来源</span><select class="compact-select" data-provider-select="codex" aria-label="codex API 来源"></select>
+            <span>模型</span><select class="compact-select" data-model-select="codexModel" aria-label="Codex 模型"></select>
+            <span>思考</span><select class="compact-select" data-effort-select="codexEffort" aria-label="Codex 思考程度"></select>
           </div>
           <div class="hidden" data-model-hint="codex" style="font-size:10.8px;color:var(--warn);line-height:1.4"></div>
         </div>
@@ -1259,14 +1339,14 @@
 
       <!-- Bottom Composer -->
       <footer class="composer-wrap">
-        <div class="composer-box">
+        <div class="composer-box"><div class="pending-images" id="pending-images"></div><input id="image-picker" type="file" accept="image/png,image/jpeg,image/webp,image/gif" multiple hidden />
           <textarea
             id="composer-input"
             class="composer-input"
             rows="1"
-            placeholder="输入目标或消息，Antigravity 与 Codex 将在此实时协同（Enter 发送，Shift+Enter 换行）…"
+            placeholder="输入目标或消息，支持 Ctrl+V 粘贴图片（Enter 发送，Shift+Enter 换行）…"
           ></textarea>
-          <div class="composer-bar">
+          <div class="composer-bar"><button type="button" class="btn btn-sm" id="btn-add-image">🖼 图片</button>
             <div class="route-pills" id="route-pills">
               <button type="button" class="route-pill active" data-target="auto">✦ 自动协同</button>
               <button type="button" class="route-pill" data-target="codex">@Codex</button>
@@ -1284,6 +1364,7 @@
     </div>
   </div>
 
+  <div class="image-lightbox" id="image-lightbox" role="dialog" aria-modal="true" aria-label="图片预览" hidden><button type="button" aria-label="关闭图片预览">×</button><img alt="图片预览" /></div>
   <div class="film-overlay" id="film-overlay" hidden>
     <div class="film-overlay-card" role="dialog" aria-modal="true" aria-label="Kilonova 双星协同动画">
       <button class="film-close" type="button" data-film-close aria-label="关闭动画">×</button>
@@ -1300,6 +1381,46 @@
   </div>
   <script src="/film-engine.js" data-kilonova-film="js"></script>
   <script src="/film-ui.js" data-kilonova-film="js"></script>
+
+  <dialog id="settings-dialog" aria-labelledby="settings-title">
+    <div style="display:flex;justify-content:space-between"><strong id="settings-title">⚙ 设置</strong><button class="btn btn-sm" type="button" id="settings-close">关闭</button></div>
+    <nav class="provider-actions"><button class="btn btn-sm" data-settings-tab="api">API 来源与账号</button><button class="btn btn-sm" data-settings-tab="room">房间与协作</button></nav>
+    <section id="settings-api">
+      <p style="font-size:12px;line-height:1.6">切换仅影响 Kilonova 面板/协同/委派子进程，不会改动全局 AGY / Codex 账号登录；桌面端主对话仍走原生登录态。</p>
+      <div class="settings-grid"><label>Antigravity 来源<select data-provider-select="agy"></select></label><label>Codex 来源<select data-provider-select="codex"></select></label></div>
+      <div id="provider-list"></div><button class="btn btn-sm" id="provider-new" type="button">+ 新建预设</button>
+      <form id="provider-form">
+        <input type="hidden" name="id" />
+        <div class="settings-grid">
+          <label>所属端<select name="agent"><option value="agy">Antigravity</option><option value="codex">Codex</option></select></label>
+          <label>显示名称<input name="name" required /></label>
+          <label>Base URL<input name="baseUrl" type="url" required /></label>
+          <label>API Key（编辑时留空保持）<input name="apiKey" type="password" autocomplete="new-password" /></label>
+          <label>API Key 环境变量名<input name="apiKeyEnv" /></label>
+          <label>Codex wireApi<select name="wireApi"><option value="responses">responses</option></select></label>
+          <label>默认模型 ID<input name="defaultModel" /></label>
+          <label>自定义模型列表（逗号或每行一个）<textarea name="customModels" rows="3"></textarea></label>
+        </div>
+        <label><input type="checkbox" name="clearApiKey" /> 清除已保存 Key</label>
+        <button class="btn btn-primary btn-sm" type="submit">保存预设</button>
+      </form>
+      <p id="provider-status" role="status" style="font-size:12px;white-space:pre-wrap"></p>
+    </section>
+    <section id="settings-room" hidden>
+      <form id="settings-room-form"><div class="settings-grid">
+        <label>房间名称<input name="name" required /></label>
+        <label>分工模式<select name="roleMode"><option value="split">规划 + 实现</option><option value="dual-write">双端写入</option></select></label>
+        <label>权限策略<select name="permissionMode"><option value="sandbox-approve">沙盒审批</option><option value="full-auto">完全自动</option></select></label>
+        <label>对话语言<select name="language"><option value="zh">中文</option><option value="en">English</option></select></label>
+        <label>最大接力轮数<input name="maxRelayTurns" type="number" min="1" max="30" /></label>
+        <label>桌面单聊同步<select name="mirrorDesktopChat"><option value="true">开启</option><option value="false">关闭</option></select></label>
+      </div><button class="btn btn-primary btn-sm" type="submit">保存房间设置</button></form>
+      <div id="settings-bindings" style="overflow-wrap:anywhere;margin:14px 0"></div>
+      <p style="font-size:12px">换绑时输入桌面会话 ID；留空并保存可解绑。桌面主对话继续使用原生账号。</p>
+      <div class="settings-grid"><label>AGY 桌面 ID<input id="settings-agy-session" /></label><label>Codex 桌面 ID<input id="settings-codex-session" /></label></div>
+      <button class="btn btn-sm" id="settings-bind-save">保存桌面绑定</button><button class="btn btn-sm" id="settings-delete-room">删除房间</button>
+    </section>
+  </dialog>
   <script>
     (function () {
       'use strict';
@@ -1331,9 +1452,12 @@
         roomId: null,
         projectPath: null,
         clis: null,
+        providers: [],
         modelCatalog: EMPTY_CATALOG,
-        liveStatus: { activeAgent: null, relayActive: false, turnCount: 0, maxRelayTurns: 6 },
+        desktopSync: null,
+        liveStatus: { activeAgent: null, activeAgents: [], relayActive: false, turnCount: 0, maxRelayTurns: 6 },
         activeMessage: null,
+        activeMessages: [],
         pendingApprovals: [],
         messages: [],
         leases: [],
@@ -1346,12 +1470,24 @@
         collapsedMsgs: new Set(),
         openDetails: new Set(),
         pollTimer: null,
-        pollInFlight: false,
+        syncRequest: null,
+        roomEpoch: 0,
+        roomLoad: '',
+        drafts: new Map(),
+        roomViews: new Map(),
+        roomHistoryCache: new Map(),
+        seenLatestMessageId: new Map(),
+        notifiedApprovals: new Set(),
+        historyRequest: null,
+        historyCursor: 0,
+        hasMoreMessages: false,
+        renderedRoomId: null,
         toastTimer: null,
         deleteArmed: false,
         deleteTimer: null,
         lastStreamSig: '',
         submitting: false,
+        pendingImages: [], imageReadQueue: Promise.resolve(), attachmentCache: new Map(), attachmentLoading: new Set(), attachmentFailed: new Set(),
       };
 
       const dom = {
@@ -1363,6 +1499,10 @@
         sbRelay: document.getElementById('sb-relay'),
         sbDotAgy: document.getElementById('sb-dot-agy'),
         sbDotCodex: document.getElementById('sb-dot-codex'),
+        sbBindAgy: document.getElementById('sb-bind-agy'),
+        sbBindCodex: document.getElementById('sb-bind-codex'),
+        sbSyncAgy: document.getElementById('sb-sync-agy'),
+        sbSyncCodex: document.getElementById('sb-sync-codex'),
         sbLeasesSec: document.getElementById('sb-leases-sec'),
         sbLeasesList: document.getElementById('sb-leases-list'),
 
@@ -1393,6 +1533,7 @@
         drawerCreate: document.getElementById('drawer-create'),
         createName: document.getElementById('create-name'),
         createPath: document.getElementById('create-path'),
+        btnCreateBrowse: document.getElementById('btn-create-browse'),
         btnCreateCancel: document.getElementById('btn-create-cancel'),
         btnCreateSubmit: document.getElementById('btn-create-submit'),
         drawerNarrowModels: document.getElementById('drawer-narrow-models'),
@@ -1591,9 +1732,32 @@
         return Number.isNaN(d.getTime()) ? '' : d.toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit', hour12: false });
       }
 
+      function getActiveAgents() {
+        const set = new Set();
+        const s = state.liveStatus || {};
+        if (Array.isArray(s.activeAgents)) {
+          for (const a of s.activeAgents) if (a === 'agy' || a === 'codex') set.add(a);
+        } else if (s.activeAgent === 'agy' || s.activeAgent === 'codex') {
+          set.add(s.activeAgent);
+        }
+        for (const m of (state.activeMessages || [])) {
+          if (m?.sender === 'agy' || m?.sender === 'codex') set.add(m.sender);
+        }
+        if (state.activeMessage?.sender === 'agy' || state.activeMessage?.sender === 'codex') {
+          set.add(state.activeMessage.sender);
+        }
+        return Array.from(set);
+      }
+
       function isBusy() {
         const s = state.liveStatus || {};
-        return Boolean(s.activeAgent || s.relayActive || state.activeMessage || (state.jobs || []).some((j) => j.status === 'running'));
+        return Boolean(
+          getActiveAgents().length > 0
+          || s.relayActive
+          || state.activeMessage
+          || (state.activeMessages || []).length > 0
+          || (state.jobs || []).some((j) => j.status === 'running'),
+        );
       }
 
       function classifyAudience(m) {
@@ -1669,10 +1833,10 @@
         if (window.parent && window.parent !== window) window.parent.postMessage(msg, '*');
       }
 
-      function sendRequest(method, params) {
+      function sendRequest(method, params, timeoutMs = 20000) {
         const id = nextRpcId++;
         return new Promise((resolve, reject) => {
-          const timer = setTimeout(() => { pendingRpc.delete(id); reject(new Error(`RPC timeout: ${method}`)); }, 20000);
+          const timer = setTimeout(() => { pendingRpc.delete(id); reject(new Error(`RPC timeout: ${method}`)); }, timeoutMs);
           pendingRpc.set(id, {
             resolve: (v) => { clearTimeout(timer); resolve(v); },
             reject: (e) => { clearTimeout(timer); reject(e); },
@@ -1702,12 +1866,111 @@
         if (!params || typeof params !== 'object') return null;
         if (params.structuredContent && typeof params.structuredContent === 'object') return params.structuredContent;
         if (params.result?.structuredContent) return params.result.structuredContent;
-        if (params.room || params.rooms || params.recentMessages || params.liveStatus || params.jobs) return params;
+        if (params.room || params.rooms || params.recentMessages || params.liveStatus || params.jobs || ['pick_folder', 'get_attachment', 'load_messages', 'export_desktop_sync'].includes(params.action)) return params;
         return null;
       }
 
+      function rememberPage(roomId, history) {
+        state.roomHistoryCache.delete(roomId);
+        state.roomHistoryCache.set(roomId, history);
+        if (state.roomHistoryCache.size > 8) {
+          state.roomHistoryCache.delete(state.roomHistoryCache.keys().next().value);
+        }
+      }
+
+      function mergeHistory(earlier, newer) {
+        const byId = new Map();
+        for (const message of [...earlier, ...newer]) byId.set(message.id, message);
+        return [...byId.values()];
+      }
+
+      function readView(el) {
+        const top = el.getBoundingClientRect().top;
+        const anchor = Array.from(el.querySelectorAll('[data-message-id]')).find(node => node.getBoundingClientRect().bottom > top);
+        return {
+          scrollTop: el.scrollTop,
+          atBottom: el.scrollHeight - el.clientHeight - el.scrollTop < 80,
+          anchorMessageId: anchor?.dataset.messageId,
+          anchorOffset: anchor ? anchor.getBoundingClientRect().top - top : 0,
+        };
+      }
+
+      function restoreView(el, view) {
+        if (!view || view.atBottom) {
+          el.scrollTop = el.scrollHeight;
+          return;
+        }
+        const anchor = view.anchorMessageId && el.querySelector('[data-message-id="' + CSS.escape(view.anchorMessageId) + '"]');
+        el.scrollTop = anchor
+          ? el.scrollTop + anchor.getBoundingClientRect().top - el.getBoundingClientRect().top - view.anchorOffset
+          : view.scrollTop;
+      }
+
+      function updateSeen(rooms, currentId) {
+        for (const room of rooms) {
+          if (!state.seenLatestMessageId.has(room.id) || room.id === currentId) {
+            state.seenLatestMessageId.set(room.id, room.latestMessageId ?? null);
+          }
+        }
+      }
+
+      function isUnread(room, currentId) {
+        return room.id !== currentId && room.latestMessageId && state.seenLatestMessageId.has(room.id)
+          && state.seenLatestMessageId.get(room.id) !== room.latestMessageId;
+      }
+
+      async function loadEarlier(button) {
+        if (state.historyRequest || state.roomLoad) return;
+        const { roomId, roomEpoch } = state;
+        const gaps = state.roomHistoryCache.get(roomId)?.gaps || new Map();
+        const gap = button.dataset.gap;
+        const historyCursor = gap ? gaps.get(gap) : state.historyCursor;
+        if (!historyCursor) return;
+        const request = { roomId, roomEpoch };
+        state.historyRequest = request;
+        button.disabled = true;
+        try {
+          const page = await callTool('kilonova_room_control', {
+            action: 'load_messages', roomId, beforeOffset: historyCursor, limit: 40,
+          }, { merge: false });
+          if (state.historyRequest !== request || state.roomEpoch !== roomEpoch || page?.roomId !== roomId) return;
+          const el = dom.stream;
+          const view = readView(el);
+          const height = el.scrollHeight;
+          if (gap) {
+            const index = state.messages.findIndex(m => m.id === gap);
+            if (index < 0) return;
+            const boundary = state.messages[index - 1]?.id;
+            const overlap = page.messages.findIndex(m => m.id === boundary);
+            const added = page.messages.slice(overlap + 1);
+            state.messages.splice(index, 0, ...added);
+            gaps.delete(gap);
+            if (overlap < 0 && page.hasMoreMessages && added.length) gaps.set(added[0].id, page.historyCursor);
+          } else {
+            state.messages = mergeHistory(page.messages, state.messages);
+            state.hasMoreMessages = page.hasMoreMessages;
+            state.historyCursor = page.historyCursor;
+          }
+          rememberPage(roomId, { olderMessages: state.messages, hasMore: state.hasMoreMessages, cursor: state.historyCursor, gaps });
+          state.autoScroll = false;
+          state.historyRequest = null;
+          renderStream(true);
+          el.scrollTop = view.scrollTop + el.scrollHeight - height;
+          if (view.anchorMessageId) restoreView(el, { ...view, atBottom: false });
+          updateScrollState();
+        } catch (error) {
+          if (state.historyRequest === request) showToast('加载历史失败，' + error.message, 'error', 4000);
+        } finally {
+          if (state.historyRequest === request) {
+            state.historyRequest = null;
+            for (const retry of dom.stream.querySelectorAll('[data-load-earlier]')) retry.disabled = false;
+          }
+        }
+      }
+
       function mergePayload(data) {
-        if (!data || typeof data !== 'object') return;
+        if (Array.isArray(data?.providers)) { state.providers = data.providers; renderProviderSettings(); }
+        if (!data || typeof data !== 'object' || ['pick_folder', 'get_attachment', 'load_messages', 'export_desktop_sync'].includes(data.action)) return;
 
         const prevRoomId = state.roomId;
         if (Array.isArray(data.rooms)) state.rooms = data.rooms;
@@ -1724,13 +1987,40 @@
           state.projectPath = data.rooms[0].projectPath || null;
         }
 
-        if (prevRoomId && state.roomId && prevRoomId !== state.roomId) {
+        if (prevRoomId !== state.roomId) {
+          if (prevRoomId && dom.stream && state.renderedRoomId === prevRoomId && !state.roomLoad) {
+            state.roomViews.set(prevRoomId, readView(dom.stream));
+          }
+          state.renderedRoomId = null;
+          state.historyRequest = null;
+          state.hasMoreMessages = false;
+          state.historyCursor = 0;
+          state.roomEpoch++;
+          state.syncRequest = null;
+          if (prevRoomId) {
+            if (dom.composerInput.value && data.action !== 'delete') state.drafts.set(prevRoomId, dom.composerInput.value);
+            else state.drafts.delete(prevRoomId);
+            dom.composerInput.value = state.drafts.get(state.roomId) || '';
+            autoGrow();
+          }
+          if (state.deleteArmed) {
+            clearTimeout(state.deleteTimer);
+            state.deleteArmed = false;
+            document.querySelectorAll('[data-delete-room]').forEach(b => { b.textContent = '删除当前房间'; });
+          }
+          dom.drawerRename.classList.add('hidden');
+          state.liveStatus = { activeAgents: [], activeAgent: null };
+          state.modelCatalog = EMPTY_CATALOG;
+          state.roomLoad = '';
+          state.pendingImages = []; renderPendingImages();
           state.messages = [];
           state.activeMessage = null;
+          state.activeMessages = [];
           state.pendingApprovals = [];
           state.jobs = [];
           state.leases = [];
           state.conflicts = [];
+          state.desktopSync = null;
           state.expandedMsgs.clear();
           state.collapsedMsgs.clear();
           state.openDetails.clear();
@@ -1738,6 +2028,13 @@
           state.lastStreamSig = '';
         }
 
+        if (data.action === 'delete') {
+          const id = data.deletedRoomId || prevRoomId;
+          state.roomViews.delete(id);
+          state.roomHistoryCache.delete(id);
+          state.seenLatestMessageId.delete(id);
+        }
+        updateSeen(state.rooms, state.roomId);
         if (data.clis && typeof data.clis === 'object') state.clis = data.clis;
         if (data.modelCatalog && typeof data.modelCatalog === 'object') {
           const normEntry = (entry) => {
@@ -1756,17 +2053,42 @@
             codex: normEntry(data.modelCatalog.codex),
           };
         }
+        if (data.desktopSync && typeof data.desktopSync === 'object') state.desktopSync = data.desktopSync;
         if (data.liveStatus && typeof data.liveStatus === 'object') state.liveStatus = { ...state.liveStatus, ...data.liveStatus };
-        if (data.activeMessage !== undefined) state.activeMessage = data.activeMessage || null;
+        if (Array.isArray(data.activeMessages)) {
+          state.activeMessages = data.activeMessages.filter(Boolean);
+          state.activeMessage = state.activeMessages[0] || null;
+        } else if (data.activeMessage !== undefined) {
+          state.activeMessage = data.activeMessage || null;
+          state.activeMessages = state.activeMessage ? [state.activeMessage] : [];
+        }
         if (Array.isArray(data.pendingApprovals)) state.pendingApprovals = data.pendingApprovals;
         if (Array.isArray(data.leases)) state.leases = data.leases;
         if (Array.isArray(data.conflicts)) state.conflicts = data.conflicts;
         if (Array.isArray(data.jobs)) state.jobs = data.jobs;
 
         const incoming = Array.isArray(data.recentMessages) ? data.recentMessages : Array.isArray(data.messages) ? data.messages : null;
-        if (incoming !== null) state.messages = incoming;
+        const restoring = incoming !== null && state.roomId && state.renderedRoomId !== state.roomId;
+        if (incoming !== null) {
+          const history = state.roomHistoryCache.get(state.roomId);
+          // A busy room may have advanced beyond the cached range while it was closed.
+          if (history && incoming.length && data.historyCursor &&
+              !incoming.some(m => m.id === history.olderMessages.at(-1)?.id)) {
+            history.gaps.set(incoming[0].id, data.historyCursor);
+          }
+          state.messages = history ? mergeHistory(history.olderMessages, incoming) : incoming;
+          state.hasMoreMessages = history ? history.hasMore : !!data.hasMoreMessages;
+          state.historyCursor = history ? history.cursor : data.historyCursor ?? 0;
+          if (history) rememberPage(state.roomId, { ...history, olderMessages: state.messages });
+          state.roomLoad = '';
+          state.renderedRoomId = state.roomId;
+        }
 
         renderAll();
+        if (restoring && dom.stream) {
+          restoreView(dom.stream, state.roomViews.get(state.roomId));
+          updateScrollState();
+        }
         schedulePoll();
       }
 
@@ -1796,15 +2118,18 @@
         if (msg.method === 'ui/notifications/host-context-changed') applyHostContext(params);
         else if (msg.method === 'ui/notifications/tool-input') {
           const args = params.arguments || {};
-          if (args.roomId) state.roomId = args.roomId;
-          if (args.projectPath) state.projectPath = args.projectPath;
+          if (!state.room && !args.paneOnly) {
+            if (args.roomId) state.roomId = args.roomId;
+            if (args.projectPath) state.projectPath = args.projectPath;
+          }
         } else if (msg.method === 'ui/notifications/tool-result') {
           if (params.isError) {
             showToast(params.content?.[0]?.text || '操作执行失败', 'error', 5000);
             return;
           }
           const payload = extractPayload(params);
-          if (payload) mergePayload(payload);
+          // The matching RPC response owns pane refreshes, including out-of-order replies.
+          if (payload && !payload.paneOnly && !(state.roomLoad && payload.room?.id !== state.roomId)) mergePayload(payload);
         }
       });
 
@@ -1824,12 +2149,14 @@
         }
       }
 
-      async function callTool(name, args) {
+      async function callTool(name, args, options = {}) {
         if (!state.connected) return null;
-        const res = await sendRequest('tools/call', { name, arguments: args || {} });
+        const { timeoutMs = 20000, merge = true } = options;
+        const epoch = state.roomEpoch;
+        const res = await sendRequest('tools/call', { name, arguments: args || {} }, timeoutMs);
         if (res?.isError) throw new Error(res.content?.[0]?.text || '工具执行失败');
         const payload = extractPayload(res);
-        if (payload) mergePayload(payload);
+        if (merge && payload && epoch === state.roomEpoch) mergePayload(payload);
         return payload;
       }
 
@@ -1859,19 +2186,40 @@
       }
 
       async function syncRoom({ silent = false, roomIdOverride = null } = {}) {
-        if (!state.connected || state.pollInFlight) return;
-        state.pollInFlight = true;
+        if (!state.connected) return;
+        const switching = roomIdOverride && roomIdOverride !== state.roomId;
+        if (switching) {
+          const room = state.rooms.find(r => r.id === roomIdOverride);
+          if (!room) return;
+          mergePayload({ room });
+        } else if (state.syncRequest) return;
+        if (switching || state.roomLoad === 'error') {
+          state.roomLoad = 'loading';
+          renderStream();
+        }
+        stopPoll();
+        const request = { roomId: state.roomId };
+        state.syncRequest = request;
         try {
-          const ref = {};
-          const targetId = roomIdOverride !== null ? roomIdOverride : state.roomId;
-          if (targetId) ref.roomId = targetId;
+          const ref = { paneOnly: true, advanceCursor: false, includeFullMessages: true };
+          if (request.roomId) ref.roomId = request.roomId;
           else if (state.projectPath) ref.projectPath = state.projectPath;
-          await callTool('kilonova_room_sync', { ...ref, advanceCursor: false, includeFullMessages: true });
+          const data = await callTool('kilonova_room_sync', ref, { merge: false });
+          if (state.syncRequest !== request) return;
+          if (request.roomId && data?.room?.id !== request.roomId) throw new Error('未收到目标房间的数据');
+          mergePayload(data);
         } catch (err) {
+          if (state.syncRequest !== request) return;
+          if (state.roomLoad) {
+            state.roomLoad = 'error';
+            renderStream();
+          }
           if (!silent) showToast(`刷新失败：${err.message}`, 'error', 4000);
         } finally {
-          state.pollInFlight = false;
-          schedulePoll();
+          if (state.syncRequest === request) {
+            state.syncRequest = null;
+            schedulePoll();
+          }
         }
       }
 
@@ -1907,18 +2255,23 @@
         const agent = isAgy ? 'agy' : 'codex';
         const list = getAgentCatalog(agent).models || [];
         const activeModelId = isAgy ? room?.agyModel : room?.codexModel;
-        const found = list.find((m) => m.id === activeModelId) || list.find((m) => m.isDefault) || list[0];
-        if (found && Array.isArray(found.efforts) && found.efforts.length === 0) {
-          return { disabled: true, options: [{ value: '', label: '思考: 固定' }] };
-        }
-        const efforts = Array.isArray(found?.efforts) && found.efforts.length
-          ? found.efforts
-          : (isAgy ? ['low', 'medium', 'high', 'xhigh'] : ['low', 'medium', 'high', 'xhigh']);
-        const opts = [{ value: '', label: '思考: 默认' }];
+        const found = activeModelId ? list.find((m) => m.id === activeModelId) : list.find((m) => m.isDefault);
+        const status = state.liveStatus?.[agent + 'Status'];
+        const currentModelStatus = status?.ready && (!activeModelId || status.model === activeModelId);
+        const liveOptions = currentModelStatus && status.reasoningEffortOptions;
+        const reported = liveOptions?.length ? liveOptions : found?.efforts;
+        const efforts = reported?.length ? reported : ['low', 'medium', 'high', 'xhigh'];
+        const defaultEffort = (currentModelStatus && status.reasoningEffortDefault) || found?.defaultEffort;
+        const defaultLabel = defaultEffort ? (EFFORT_LABELS[defaultEffort] || defaultEffort) : '档位未上报';
+        const opts = [{ value: '', label: `思考: 默认（${defaultLabel}）` }];
         for (const e of efforts) {
           opts.push({ value: e, label: `思考: ${EFFORT_LABELS[e] || e}` });
         }
-        return { disabled: false, options: opts };
+        return { options: opts, unverified: !reported?.length };
+      }
+
+      function updateSelectTitle(el) {
+        el.title = [el.selectedOptions[0]?.textContent, el.dataset.hint].filter(Boolean).join('\n');
       }
 
       function populateSelect(el, options, currentVal) {
@@ -1933,6 +2286,7 @@
           el.innerHTML = list.map((o) => `<option value="${esc(o.value)}">${esc(o.label)}</option>`).join('');
         }
         if (el.value !== val) el.value = val;
+        updateSelectTitle(el);
       }
 
       // ======================================================================
@@ -1940,8 +2294,11 @@
       // ======================================================================
       function getTimeline() {
         const list = Array.isArray(state.messages) ? state.messages.slice() : [];
-        const active = state.activeMessage;
-        if (active && active.id) {
+        const actives = Array.isArray(state.activeMessages) && state.activeMessages.length > 0
+          ? state.activeMessages
+          : (state.activeMessage ? [state.activeMessage] : []);
+        for (const active of actives) {
+          if (!active || !active.id) continue;
           const idx = list.findIndex((m) => m.id === active.id);
           const live = { ...active, _streaming: true };
           if (idx >= 0) list[idx] = live;
@@ -1951,8 +2308,17 @@
       }
 
       function renderAll() {
+        renderProviderSettings();
         renderRoomsAndControls();
         renderStream();
+      }
+
+      function roomSignals(room) {
+        const flags = [];
+        if (room.pendingApprovalsCount) flags.push(['approval', '待审批 ' + room.pendingApprovalsCount, room.pendingApprovalsCount]);
+        if (room.busy) flags.push([room.activeAgents?.[0] === 'codex' ? 'running codex' : 'running', '运行中', '']);
+        if (isUnread(room, state.roomId)) flags.push(['unread', '未读', '']);
+        return flags;
       }
 
       function renderRoomsAndControls() {
@@ -1962,7 +2328,8 @@
 
         // 1. Wide Sidebar Room List + Narrow Room Dropdown
         dom.sbRoomCount.textContent = String(rooms.length);
-        const roomsSig = rooms.map((r) => `${r.id}:${r.name}:${r.projectPath}`).join('|') + '::' + (state.roomId || '');
+        const signals = new Map(rooms.map(r => [r.id, roomSignals(r)]));
+        const roomsSig = JSON.stringify([state.roomId, rooms.map(r => [r.id, r.name, r.projectPath, signals.get(r.id)])]);
         if (dom.sbRoomList.dataset.sig !== roomsSig) {
           dom.sbRoomList.dataset.sig = roomsSig;
           dom.sbRoomList.innerHTML = rooms.length > 0
@@ -1972,12 +2339,22 @@
                     <div class="room-item-name">${esc(r.name || r.id)}</div>
                     <div class="room-item-path">${esc(shortPath(r.projectPath))}</div>
                   </div>
+                  ${signals.get(r.id).map(([kind, label, count]) =>
+                    `<span role="img" class="room-signal ${kind}" title="${esc(label)}" aria-label="${esc(label)}">${esc(String(count))}</span>`
+                  ).join('')}
                 </button>
               `).join('')
             : '<div style="font-size:12px;color:var(--text-muted);padding:6px">尚未创建房间</div>';
 
+          const others = rooms.filter(r => r.id !== state.roomId && signals.get(r.id).length);
+          const activity = document.getElementById('room-activity');
+          activity.hidden = others.length === 0;
+          activity.className = 'room-signal' + (others.some(r => r.pendingApprovalsCount) ? ' approval' : '');
+          activity.textContent = others.some(r => r.pendingApprovalsCount) ? '!' : '';
+          activity.title = others.map(r => (r.name || r.id) + ' · ' + signals.get(r.id).map(s => s[1]).join(' / ')).join('\n');
+          activity.setAttribute('aria-label', '其他房间动态 ' + activity.title);
           dom.roomSelect.innerHTML = rooms.length > 0
-            ? rooms.map((r) => `<option value="${esc(r.id)}"${r.id === state.roomId ? ' selected' : ''}>${esc(r.name || r.id)}</option>`).join('')
+            ? rooms.map((r) => `<option value="${esc(r.id)}"${r.id === state.roomId ? ' selected' : ''}>${signals.get(r.id).map(s => '[' + esc(s[1]) + '] ').join('')}${esc(r.name || r.id)}</option>`).join('')
             : '<option value="">尚未建房</option>';
         }
 
@@ -1987,9 +2364,13 @@
 
         // 3. Live Status & Busy Buttons
         const busy = isBusy();
-        const activeAgent = state.liveStatus?.activeAgent || state.activeMessage?.sender || null;
+        const activeAgents = getActiveAgents();
+        const activeAgent = activeAgents[0] || state.liveStatus?.activeAgent || state.activeMessage?.sender || null;
         dom.statusPill.className = 'status-pill';
-        if (activeAgent === 'agy') {
+        if (activeAgents.includes('agy') && activeAgents.includes('codex')) {
+          dom.statusPill.classList.add('busy-agy');
+          dom.statusText.textContent = 'AGY · Codex 并发中…';
+        } else if (activeAgent === 'agy') {
           dom.statusPill.classList.add('busy-agy');
           dom.statusText.textContent = 'AGY 处理中…';
         } else if (activeAgent === 'codex') {
@@ -2005,10 +2386,25 @@
           dom.statusText.textContent = '空闲';
         }
 
+        const selTarget = state.target;
+        const targetBusy = (selTarget === 'agy' && activeAgents.includes('agy'))
+          || (selTarget === 'codex' && activeAgents.includes('codex'));
+        const canRunParallelNow = busy
+          && (selTarget === 'agy' || selTarget === 'codex')
+          && !targetBusy;
         dom.btnStop.classList.toggle('hidden', !busy);
+        dom.btnStop.textContent = activeAgents.length > 1 ? '⏹ 全部停止' : '⏹ 停止';
         dom.btnSend.classList.toggle('hidden', busy);
         dom.btnSteer.classList.toggle('hidden', !busy);
         dom.btnQueue.classList.toggle('hidden', !busy);
+        if (busy) {
+          dom.btnSteer.textContent = targetBusy
+            ? `⚡ 打断 ${selTarget === 'agy' ? 'AGY' : 'Codex'}`
+            : '⚡ 打断纠偏';
+          dom.btnQueue.textContent = canRunParallelNow
+            ? `⚡ 并发给 ${selTarget === 'agy' ? 'AGY' : 'Codex'}`
+            : '排队发送';
+        }
         dom.btnToggleFoldAll.textContent = state.expandAll ? '全部折叠' : '全部展开';
 
         // 4. Controls (Wide Sidebar + Narrow Quick Strip)
@@ -2054,6 +2450,44 @@
           dom.qMirror.textContent = mirror ? '单聊同步: 开' : '单聊同步: 关';
           dom.qMirror.classList.toggle('active', mirror);
 
+          if (dom.sbBindAgy) {
+            const agyDesk = room.sessions?.agy?.desktopId || null;
+            dom.sbBindAgy.textContent = agyDesk ? `桌面绑定：${agyDesk.slice(0, 8)}…` : '桌面绑定：未绑定';
+            dom.sbBindAgy.title = agyDesk ? `Antigravity 桌面端对话 ID: ${agyDesk}` : '当前房间尚未绑定 Antigravity 桌面对话';
+          }
+          if (dom.sbSyncAgy) {
+            const ds = state.desktopSync?.agy;
+            if (ds && ds.pendingCount > 0) {
+              dom.sbSyncAgy.textContent = `待同步 ${ds.pendingCount} 条（下次桌面单聊发言自动同步）`;
+              dom.sbSyncAgy.style.color = 'var(--agy)';
+            } else if (ds?.lastSyncedAt) {
+              dom.sbSyncAgy.textContent = `上次同步 ${fmtTime(ds.lastSyncedAt)}`;
+              dom.sbSyncAgy.style.color = 'var(--text-muted)';
+            } else {
+              dom.sbSyncAgy.textContent = '';
+            }
+          }
+          if (dom.sbBindCodex) {
+            const cdxDesk = room.sessions?.codex?.desktopId || null;
+            dom.sbBindCodex.textContent = cdxDesk ? `桌面绑定：${cdxDesk.slice(0, 8)}…` : '桌面绑定：未绑定';
+            dom.sbBindCodex.title = cdxDesk ? `Codex 桌面端会话 ID: ${cdxDesk}` : '当前房间尚未绑定 Codex 桌面对话';
+          }
+          if (dom.sbSyncCodex) {
+            const ds = state.desktopSync?.codex;
+            if (ds && ds.pendingCount > 0) {
+              dom.sbSyncCodex.textContent = `待同步 ${ds.pendingCount} 条（下次桌面单聊发言自动同步）`;
+              dom.sbSyncCodex.style.color = 'var(--codex)';
+            } else if (ds?.lastSyncedAt) {
+              dom.sbSyncCodex.textContent = `上次同步 ${fmtTime(ds.lastSyncedAt)}`;
+              dom.sbSyncCodex.style.color = 'var(--text-muted)';
+            } else if (ds?.sharedNativeThread) {
+              dom.sbSyncCodex.textContent = '已同步（共享原生线程）';
+              dom.sbSyncCodex.style.color = 'var(--text-muted)';
+            } else {
+              dom.sbSyncCodex.textContent = '';
+            }
+          }
+
           // Sync all model & effort dropdowns (both wide sidebar & narrow popover)
           document.querySelectorAll('[data-model-select]').forEach((el) => {
             const key = el.dataset.modelSelect;
@@ -2062,12 +2496,19 @@
           document.querySelectorAll('[data-effort-select]').forEach((el) => {
             const key = el.dataset.effortSelect;
             const res = getEffortOptions(key, room);
-            el.disabled = Boolean(res.disabled);
-            populateSelect(el, res.options, res.disabled ? '' : room[key]);
+            el.disabled = false;
+            const agent = key === 'agyEffort' ? 'agy' : 'codex';
+            const status = state.liveStatus?.[agent + 'Status'];
+            el.dataset.hint = status?.reasoningEffortError || (res.unverified ? '当前来源未上报支持的档位，所选档位将在执行时提交。' : '');
+            populateSelect(el, res.options, room[key]);
           });
           document.querySelectorAll('[data-model-hint]').forEach((el) => {
             const entry = getAgentCatalog(el.dataset.modelHint);
-            if (entry.status !== 'ok' && entry.error) {
+            const effortError = state.liveStatus?.[el.dataset.modelHint + 'Status']?.reasoningEffortError;
+            if (effortError) {
+              el.textContent = effortError;
+              el.classList.remove('hidden');
+            } else if (entry.status !== 'ok' && entry.error) {
               el.textContent = entry.error;
               el.classList.remove('hidden');
             } else if (entry.status === 'unprobed') {
@@ -2098,8 +2539,10 @@
           `).join('');
         }
 
-        if ((state.pendingApprovals || []).length > 0) {
-          showToast(`有 ${state.pendingApprovals.length} 项操作等待你在对话流底部审批`, 'warn');
+        const fresh = state.pendingApprovals.filter(ap => !state.notifiedApprovals.has(ap.approvalId));
+        if (fresh.length) {
+          for (const ap of fresh) state.notifiedApprovals.add(ap.approvalId);
+          showToast(`有 ${state.pendingApprovals.length} 项操作等待你在对话流底部审批`, 'warn', 5000);
         }
       }
 
@@ -2109,16 +2552,25 @@
 
         const sig = JSON.stringify({
           r: state.roomId,
+          load: state.roomLoad,
+          history: [state.hasMoreMessages, state.historyCursor],
           n: items.length,
+          attachments: items.map((m) => (m.attachments || []).map((a) => a.id)), loaded: state.attachmentCache.size, failed: state.attachmentFailed.size,
           ea: state.expandAll,
           ex: Array.from(state.expandedMsgs).sort(),
           co: Array.from(state.collapsedMsgs).sort(),
-          last: items.slice(-2).map((m) => [m.id, (m.text || '').length, (m.thought || '').length, (m.tools || []).length, m._streaming, m.aborted]),
+          last: items.slice(-4).map((m) => [m.id, (m.text || '').length, (m.thought || '').length, (m.tools || []).length, m._streaming, m.aborted]),
           ap: approvals.map((a) => a.approvalId),
         });
         if (!force && sig === state.lastStreamSig) return;
         state.lastStreamSig = sig;
 
+        if (state.roomLoad && items.length === 0) {
+          dom.streamInner.innerHTML = state.roomLoad === 'error'
+            ? '<div class="empty-state"><p>房间消息加载失败</p><button type="button" class="btn" data-retry-room>重试</button></div>'
+            : '<div class="empty-state" role="status">正在加载房间消息…</div>';
+          return;
+        }
         if (!state.room && items.length === 0) {
           dom.streamInner.innerHTML = `
             <div class="empty-state">
@@ -2143,7 +2595,14 @@
         }
 
         const html = [];
+        if (state.hasMoreMessages) {
+          html.push(`<button type="button" class="history-more" data-load-earlier ${state.historyRequest ? 'disabled' : ''}>↑ 加载更早消息</button>`);
+        }
+        const gaps = state.roomHistoryCache.get(state.roomId)?.gaps;
         for (const m of items) {
+          if (gaps?.has(m.id)) {
+            html.push(`<button type="button" class="history-more" data-load-earlier data-gap="${esc(m.id)}" ${state.historyRequest ? 'disabled' : ''}>↑ 加载中间消息</button>`);
+          }
           if (m.kind === 'relay_handoff') {
             const meta = m.meta || m;
             const from = meta.from === 'codex' ? 'codex' : 'agy';
@@ -2151,7 +2610,7 @@
             const turn = meta.turn ?? m.relayTurn ?? 1;
             const maxT = meta.maxTurns ?? state.room?.maxRelayTurns ?? 6;
             html.push(`
-              <div class="sys-line">
+              <div data-message-id="${esc(m.id)}" class="sys-line">
                 <span class="sys-pill">
                   <span class="c-${from}">${esc(agentName(from))}</span>
                   <span>──▶</span>
@@ -2166,7 +2625,7 @@
           if (m.kind === 'system') {
             const summary = (m.text || '').replace(/\s+/g, ' ').trim();
             html.push(`
-              <div class="sys-line" title="${esc(summary)}">
+              <div data-message-id="${esc(m.id)}" class="sys-line" title="${esc(summary)}">
                 <span class="sys-pill">${esc(summary.slice(0, 86))}${summary.length > 86 ? '…' : ''}</span>
               </div>
             `);
@@ -2240,7 +2699,7 @@
               : '';
 
           html.push(`
-            <article class="msg aud-${esc(aud.kind)} sender-${esc(sender)} kind-${esc(m.kind || 'chat')}">
+            <article data-message-id="${esc(m.id)}" class="msg aud-${esc(aud.kind)} sender-${esc(sender)} kind-${esc(m.kind || 'chat')}">
               <div class="msg-head">
                 ${audBadgeHtml}
                 <span class="who">
@@ -2253,12 +2712,14 @@
                 ${streaming ? '<span style="display:inline-flex;align-items:center;gap:4px;font-size:11px;font-weight:600;color:var(--agy)"><span class="spinner"></span>实时中</span>' : ''}
                 ${m.aborted ? '<span class="chip chip-aborted">已中断</span>' : ''}
                 <span class="msg-head-right">
+                  ${streaming && (sender === 'agy' || sender === 'codex') ? `<button type="button" class="btn-fold-inline" style="color:var(--danger);border-color:rgba(244,63,94,.4)" data-stop-agent="${esc(sender)}" title="仅停止 ${esc(agentName(sender))}，不影响另一端">⏹ 停止</button>` : ''}
                   ${longMsg && !streaming ? `<button type="button" class="btn-fold-inline" data-toggle-msg="${esc(m.id)}">${collapsed ? '展开' : '收起'}</button>` : ''}
                   <time class="msg-time">${esc(fmtTime(m.createdAt))}</time>
                 </span>
               </div>
               ${scopedFiles.length ? `<div class="files-strip">${scopedFiles.map((f) => `<button type="button" class="file-pill" data-open-file="${esc(f)}">${esc(f)}</button>`).join('')}</div>` : ''}
               ${stepsHtml}
+              ${renderAttachmentGrid(m)}
               <div class="msg-body-wrap${collapsed ? ' collapsed' : ''}">
                 <div class="msg-body">${bodyHtml}</div>
               </div>
@@ -2287,20 +2748,22 @@
           `);
         }
 
+        const view = !state.autoScroll && !force ? readView(dom.stream) : null;
         dom.streamInner.innerHTML = html.join('');
-        if (state.autoScroll) dom.stream.scrollTop = dom.stream.scrollHeight;
-        else dom.btnJump.classList.remove('hidden');
+        if (state.autoScroll || view) restoreView(dom.stream, view);
+        dom.btnJump.classList.toggle('hidden', state.autoScroll);
       }
 
       // ======================================================================
       // Room Config Updates
       // ======================================================================
       async function updateRoomPatch(patch) {
-        if (!state.roomId) return;
+        if (!state.roomId) return null;
         try {
-          await callTool('kilonova_room_control', { action: 'update', roomId: state.roomId, ...patch });
+          return await callTool('kilonova_room_control', { action: 'update', roomId: state.roomId, ...patch });
         } catch (err) {
           showToast(`更新配置失败：${err.message}`, 'error', 4000);
+          return null;
         }
       }
 
@@ -2318,6 +2781,32 @@
       }
 
       dom.btnCreateCancel.addEventListener('click', () => toggleCreateDrawer(false));
+
+      dom.btnCreateBrowse.addEventListener('click', async () => {
+        if (dom.btnCreateBrowse.disabled) return;
+        const label = dom.btnCreateBrowse.querySelector('span');
+        const origLabel = label ? label.textContent : '';
+        dom.btnCreateBrowse.disabled = true;
+        if (label) label.textContent = '选择中…';
+        try {
+          const initial = dom.createPath.value.trim() || state.projectPath || '';
+          const payload = await callTool(
+            'kilonova_room_control',
+            { action: 'pick_folder', projectPath: initial, name: 'Open workspace' },
+            { timeoutMs: 300000, merge: false },
+          );
+          if (payload && !payload.cancelled && payload.pickedPath) {
+            dom.createPath.value = payload.pickedPath;
+            if (!dom.createName.value.trim()) dom.createName.focus();
+            else dom.createPath.focus();
+          }
+        } catch (err) {
+          showToast(`打开文件夹选择器失败：${err.message}`, 'error', 4500);
+        } finally {
+          dom.btnCreateBrowse.disabled = false;
+          if (label) label.textContent = origLabel || '选择文件夹';
+        }
+      });
 
       dom.drawerCreate.addEventListener('submit', async (ev) => {
         ev.preventDefault();
@@ -2406,9 +2895,17 @@
         if (!nextName || !state.roomId) return;
         dom.btnRenameSubmit.disabled = true;
         try {
-          await updateRoomPatch({ name: nextName });
+          const payload = await updateRoomPatch({ name: nextName });
           toggleRenameDrawer(false);
-          showToast(`已将房间与 AGY / Codex 对话重命名为「${nextName}」`, 'info', 3000);
+          const ts = payload?.titleSync;
+          if (ts) {
+            const labels = { synced: '已同步', pending: '待同步', unbound: '未绑定', unavailable: '环境不可用', failed: '同步失败' };
+            const agySt = labels[ts.agy] || ts.agy;
+            const cdxSt = labels[ts.codex] || ts.codex;
+            showToast(`已重命名为「${nextName}」（AGY: ${agySt} · Codex: ${cdxSt}）`, 'info', 4000);
+          } else {
+            showToast(`已重命名为「${nextName}」`, 'info', 3000);
+          }
         } finally {
           dom.btnRenameSubmit.disabled = false;
         }
@@ -2476,6 +2973,7 @@
 
       // Model & Effort selects (real CLI-verified values only)
       dom.shell.addEventListener('change', (ev) => {
+        if (ev.target.matches('[data-model-select], [data-effort-select]')) updateSelectTitle(ev.target);
         const mSel = ev.target.closest('[data-model-select]');
         if (mSel) {
           updateRoomPatch({ [mSel.dataset.modelSelect]: mSel.value });
@@ -2493,6 +2991,7 @@
         if (!pill) return;
         state.target = pill.dataset.target;
         dom.routePills.querySelectorAll('.route-pill').forEach((p) => p.classList.toggle('active', p.dataset.target === state.target));
+        renderRoomsAndControls();
       });
 
       function autoGrow() {
@@ -2502,26 +3001,216 @@
       }
       dom.composerInput.addEventListener('input', autoGrow);
 
+
+const IMAGE_TYPES = ['image/png', 'image/jpeg', 'image/bmp', 'image/webp', 'image/gif'];
+function openImage(src) {
+  const box = document.getElementById('image-lightbox');
+  box.querySelector('img').src = src; box.hidden = false; box.querySelector('button').focus();
+}
+function renderPendingImages() {
+  const bar = document.getElementById('pending-images');
+  bar.replaceChildren();
+  state.pendingImages.forEach((img, index) => {
+    const item = document.createElement('span'); item.className = 'pending-image'; item.title = img.name;
+    const preview = document.createElement('button'); preview.type = 'button'; preview.setAttribute('aria-label', '预览 ' + img.name);
+    const picture = document.createElement('img'); picture.src = img.dataUrl; picture.alt = img.name;
+    preview.append(picture); preview.onclick = () => openImage(img.dataUrl);
+    const remove = document.createElement('button'); remove.type = 'button'; remove.className = 'remove-image'; remove.textContent = '×'; remove.setAttribute('aria-label', '删除 ' + img.name);
+    remove.onclick = () => { state.pendingImages.splice(index, 1); renderPendingImages(); };
+    item.append(preview, remove); bar.append(item);
+  });
+}
+function resolveImageMime(file) {
+  let type = (file.type || '').trim().toLowerCase();
+  if (!type || type === 'application/octet-stream') {
+    const ext = file.name?.match(/\.(png|jpe?g|webp|gif|bmp)$/i)?.[1];
+    type = ext ? 'image/' + ext.toLowerCase() : '';
+  }
+  if (type === 'image/jpg') return 'image/jpeg';
+  if (type === 'image/x-png') return 'image/png';
+  return type.startsWith('image/') ? type : '';
+}
+
+function transferImages(transfer) {
+  const files = Array.from(transfer?.files || []).filter(resolveImageMime);
+  const items = [];
+  for (const item of transfer?.items || []) {
+    if (item.kind !== 'file') continue;
+    const file = item.getAsFile();
+    if (!file) continue;
+    if (resolveImageMime(file)) items.push(file);
+    else if (resolveImageMime(item)) items.push(new File([file], file.name, { type: item.type }));
+  }
+  // Both lists normally describe the same files.
+  return items.length > files.length ? items : files;
+}
+
+function clipboardImages(clipboard) {
+  const files = transferImages(clipboard);
+  if (files.length) return files;
+  const html = clipboard.getData('text/html');
+  if (!html) return files;
+  const template = document.createElement('template');
+  template.innerHTML = html;
+  for (const img of template.content.querySelectorAll('img[src]')) {
+    const match = img.getAttribute('src').match(/^data:image\/(png|jpe?g|webp|gif);base64,([a-z0-9+/]+={0,2})$/i);
+    if (!match) continue;
+    const [, ext, data] = match;
+    const size = Math.floor(data.replace(/=+$/, '').length * 3 / 4);
+    files.push({ name: 'clipboard.' + ext, type: 'image/' + ext, size, data });
+    if (files.length > 6) break;
+  }
+  return files;
+}
+
+async function readImage(file, type) {
+  const raw = file.data || await new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(reader.result.slice(reader.result.indexOf(',') + 1));
+    reader.onerror = () => reject(new Error('图片读取失败'));
+    reader.readAsDataURL(file);
+  });
+  const dataUrl = 'data:' + type + ';base64,' + raw;
+  if (type !== 'image/bmp') return { name: file.name || 'screenshot.png', mimeType: type, dataUrl };
+  let png;
+  try {
+    const image = new Image();
+    await new Promise((resolve, reject) => {
+      image.onload = resolve;
+      image.onerror = reject;
+      image.src = dataUrl;
+    });
+    const canvas = document.createElement('canvas');
+    canvas.width = image.naturalWidth;
+    canvas.height = image.naturalHeight;
+    canvas.getContext('2d').drawImage(image, 0, 0);
+    png = canvas.toDataURL('image/png');
+    if (!png.startsWith('data:image/png;base64,')) throw new Error();
+  } catch {
+    throw new Error('BMP 转换失败，请先转为 PNG 再添加');
+  }
+  const size = Math.floor(png.split(',')[1].replace(/=+$/, '').length * 3 / 4);
+  if (size > 8 * 1024 * 1024) throw new Error('转换后的 PNG 超过 8 MB');
+  return { name: (file.name || 'screenshot').replace(/\.bmp$/i, '') + '.png', mimeType: 'image/png', dataUrl: png };
+}
+
+function queueImageFiles(files) {
+  if (state.submitting) { showToast('正在发送，请稍后添加图片', 'warn'); return state.imageReadQueue; }
+  const roomId = state.roomId;
+  state.imageReadQueue = state.imageReadQueue.then(async () => {
+    for (const file of files) {
+      if (roomId !== state.roomId) return;
+      const type = resolveImageMime(file);
+      if (!IMAGE_TYPES.includes(type)) { showToast('仅支持 PNG、JPEG、WebP、GIF、BMP 图片', 'error'); continue; }
+      if (!file.size || file.size > 8 * 1024 * 1024) { showToast('每张图片须为 1 字节至 8 MB', 'error'); continue; }
+      if (state.pendingImages.length >= 6) { showToast('每条消息最多 6 张图片', 'error'); break; }
+      try {
+        const image = await readImage(file, type);
+        if (roomId !== state.roomId) return;
+        state.pendingImages.push(image);
+        renderPendingImages();
+      } catch (err) { showToast(err.message, 'error'); }
+    }
+  });
+  return state.imageReadQueue;
+}
+function bindImageComposer() {
+  const input = dom.composerInput;
+  const picker = document.getElementById('image-picker');
+  const container = input.closest('.composer-box');
+  document.getElementById('btn-add-image').onclick = () => picker.click();
+  picker.onchange = () => { queueImageFiles(Array.from(picker.files)); picker.value = ''; };
+  picker.accept = IMAGE_TYPES.join(',');
+  document.addEventListener('paste', (ev) => {
+    if (!ev.clipboardData || (ev.target !== input && ev.target?.closest?.('input, textarea, select'))) return;
+    const files = clipboardImages(ev.clipboardData);
+    if (!files.length) return;
+    if (!ev.clipboardData.getData('text/plain')) ev.preventDefault();
+    queueImageFiles(files);
+  });
+
+  const area = document.querySelector('.main-column');
+  let dragDepth = 0;
+  const highlight = (ev) => {
+    ev.preventDefault();
+    if (ev.dataTransfer) ev.dataTransfer.dropEffect = 'copy';
+    container.classList.add('drag-over');
+  };
+  window.addEventListener('dragover', (ev) => ev.preventDefault());
+  window.addEventListener('drop', (ev) => ev.preventDefault());
+  area.addEventListener('dragenter', (ev) => { dragDepth++; highlight(ev); });
+  area.addEventListener('dragover', highlight);
+  area.addEventListener('dragleave', () => {
+    dragDepth = Math.max(0, dragDepth - 1);
+    if (!dragDepth) container.classList.remove('drag-over');
+  });
+  area.addEventListener('drop', (ev) => {
+    ev.preventDefault();
+    dragDepth = 0;
+    container.classList.remove('drag-over');
+    const files = transferImages(ev.dataTransfer);
+    if (files.length) queueImageFiles(files);
+    else showToast('当前宿主环境限制了直接拖入该文件，请点击「🖼 图片」按钮选择或使用 Ctrl+V 粘贴截图', 'warn');
+  });
+  const box = document.getElementById('image-lightbox');
+  const close = () => { box.hidden = true; box.querySelector('img').removeAttribute('src'); };
+  box.onclick = (ev) => { if (ev.target === box || ev.target.closest('button')) close(); };
+  document.addEventListener('keydown', (ev) => { if (ev.key === 'Escape') close(); });
+}
+
+function renderAttachmentGrid(message) {
+  return '<div class="msg-attachments">' + (message.attachments || []).map((att) => {
+    const src = state.attachmentCache.get(att.id);
+    if (!src && !state.attachmentLoading.has(att.id) && !state.attachmentFailed.has(att.id)) {
+      state.attachmentLoading.add(att.id);
+      callTool('kilonova_room_control', { action: 'get_attachment', roomId: message.roomId || state.roomId, attachmentId: att.id }, { merge: false }).then((data) => {
+        if (!data?.dataUrl) throw new Error('未收到图片数据');
+        state.attachmentCache.set(att.id, data.dataUrl); renderStream(true);
+      }).catch((err) => {
+        state.attachmentFailed.add(att.id);
+        showToast('图片加载失败：' + err.message, 'error');
+        renderStream(true);
+      }).finally(() => state.attachmentLoading.delete(att.id));
+    }
+    return src ? '<button type="button" data-image-id="' + esc(att.id) + '" title="' + esc(att.name || '图片') + '"><img alt="' + esc(att.name || '图片') + '" src="' + esc(src) + '" /></button>' : state.attachmentFailed.has(att.id) ? '<span>图片加载失败</span>' : '<span>图片加载中…</span>';
+  }).join('') + '</div>';
+}
+bindImageComposer();
+dom.stream.addEventListener('click', (ev) => { const button = ev.target.closest('[data-image-id]'); if (button) { const src = state.attachmentCache.get(button.dataset.imageId); if (src) openImage(src); } });
+
       async function sendGoal(mode) {
+        const epoch = state.roomEpoch;
+        await state.imageReadQueue;
+        if (epoch !== state.roomEpoch) return;
         const goal = dom.composerInput.value.trim();
-        if (!goal || state.submitting) return;
+        const images = state.pendingImages;
+        const roomId = state.roomId;
+        if ((!goal && !images.length) || state.submitting) return;
+        if (!state.connected) { showToast('面板尚未连接，请稍后重试', 'error'); return; }
         if (!state.roomId && !state.projectPath) {
           toggleCreateDrawer(true);
           showToast('请先创建一个项目协作房间', 'warn', 3000);
           return;
         }
         state.submitting = true;
+        state.pendingImages = []; renderPendingImages();
         dom.composerInput.value = '';
         autoGrow();
         state.autoScroll = true;
         try {
-          const args = { goal, target: state.target, mode: mode || 'queue' };
+          const args = { goal, images, target: state.target, mode: mode || 'queue' };
+          if (args.mode === 'interrupt' && (state.target === 'agy' || state.target === 'codex') && getActiveAgents().includes(state.target)) {
+            args.interruptTarget = state.target;
+          }
           if (state.roomId) args.roomId = state.roomId;
           else if (state.projectPath) args.projectPath = state.projectPath;
-          await callTool('kilonova_collaborate', args);
+          const sent = await callTool('kilonova_collaborate', args, { merge: false });
+          const saved = sent?.userMessage?.attachments || [];
+          saved.forEach((att, i) => { if (images[i]) state.attachmentCache.set(att.id, images[i].dataUrl); });
+          if (state.roomId === roomId) { mergePayload(sent); renderStream(true); }
           schedulePoll();
         } catch (err) {
-          dom.composerInput.value = goal;
+          if (state.roomId === roomId) { dom.composerInput.value = [goal, dom.composerInput.value].filter(Boolean).join('\n'); state.pendingImages = [...images, ...state.pendingImages]; renderPendingImages(); }
           autoGrow();
           showToast(`发送失败：${err.message}`, 'error', 4500);
         } finally {
@@ -2536,15 +3225,16 @@
         if (ev.key === 'Enter' && !ev.shiftKey && !ev.isComposing) { ev.preventDefault(); sendGoal('queue'); }
       });
 
-      dom.stream.addEventListener('scroll', () => {
+      function updateScrollState() {
         const el = dom.stream;
         state.autoScroll = el.scrollHeight - el.scrollTop - el.clientHeight < 80;
-        if (state.autoScroll) dom.btnJump.classList.add('hidden');
-      });
+        dom.btnJump.classList.toggle('hidden', state.autoScroll);
+      }
+      dom.stream.addEventListener('scroll', updateScrollState);
       dom.btnJump.addEventListener('click', () => {
         state.autoScroll = true;
         dom.btnJump.classList.add('hidden');
-        dom.stream.scrollTo({ top: dom.stream.scrollHeight, behavior: 'smooth' });
+        dom.stream.scrollTo({ top: dom.stream.scrollHeight, behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth' });
       });
 
       dom.shell.addEventListener('toggle', (ev) => {
@@ -2557,6 +3247,9 @@
 
       // Delegated clicks
       dom.shell.addEventListener('click', async (ev) => {
+        const earlier = ev.target.closest('[data-load-earlier]');
+        if (earlier) { loadEarlier(earlier); return; }
+        if (ev.target.closest('[data-retry-room]')) { syncRoom(); return; }
         if (ev.target.closest('[data-open-create]')) { toggleCreateDrawer(); return; }
 
         const roomBtn = ev.target.closest('[data-select-room]');
@@ -2572,6 +3265,21 @@
           const rawVal = segBtn.dataset.val;
           const val = key === 'mirrorDesktopChat' ? rawVal === 'true' : rawVal;
           updateRoomPatch({ [key]: val });
+          return;
+        }
+
+        const stopAgentBtn = ev.target.closest('[data-stop-agent]');
+        if (stopAgentBtn && state.roomId) {
+          const agent = stopAgentBtn.dataset.stopAgent;
+          stopAgentBtn.disabled = true;
+          try {
+            await callTool('kilonova_room_control', { action: 'interrupt', roomId: state.roomId, target: agent });
+            showToast(`已停止 ${agentName(agent)}（另一端不受影响）`, 'info', 2500);
+          } catch (err) {
+            showToast(`停止失败：${err.message}`, 'error', 4000);
+          } finally {
+            stopAgentBtn.disabled = false;
+          }
           return;
         }
 
@@ -2676,6 +3384,91 @@
           });
         }).observe(dom.shell);
       }
+
+
+      const settingsDialog = document.getElementById('settings-dialog');
+      const providerForm = document.getElementById('provider-form');
+      const settingsStatus = document.getElementById('provider-status');
+      function renderProviderSettings() {
+        const providers = state.providers || [];
+        document.querySelectorAll('[data-provider-select]').forEach(select => {
+          const agent = select.dataset.providerSelect;
+          const options = providers.filter(p => p.agent === agent).map(p => ({ value: p.id, label: p.name }));
+          populateSelect(select, options, state.room?.[agent + 'ProviderId'] || agent + '-cli-default');
+          select.disabled = !state.roomId;
+        });
+        document.getElementById('provider-list').innerHTML = providers.filter(p => !p.builtin).map(p => `<div class="provider-row"><strong>${esc(p.agent)} · ${esc(p.name)}</strong><div>${esc(p.baseUrl)} · ${esc(p.apiKeyMasked || (p.apiKeySource === 'env' ? '环境变量' : '未配置 Key'))}</div><div class="provider-actions"><button class="btn btn-sm" data-provider-edit="${esc(p.id)}">编辑</button><button class="btn btn-sm" data-provider-test="${esc(p.id)}">测试连接</button><button class="btn btn-sm" data-provider-delete="${esc(p.id)}">删除</button></div></div>`).join('');
+      }
+      document.querySelectorAll('[data-open-settings]').forEach(button => button.onclick = () => {
+        const room = state.room || {};
+        const form = document.getElementById('settings-room-form');
+        for (const key of ['name','roleMode','permissionMode','language','maxRelayTurns','mirrorDesktopChat']) form.elements[key].value = String(room[key] ?? (key === 'mirrorDesktopChat' ? true : ''));
+        for (const agent of ['agy','codex']) document.getElementById('settings-' + agent + '-session').value = room.sessions?.[agent]?.desktopId || '';
+        document.getElementById('settings-bindings').textContent = ['agy','codex'].map(agent => {
+          const sid = room.sessions?.[agent]?.desktopId || '未绑定';
+          const ds = state.desktopSync?.[agent];
+          const syncText = ds
+            ? `（待同步 ${ds.pendingCount} 条${ds.lastSyncedAt ? `，上次同步 ${fmtTime(ds.lastSyncedAt)}` : ''}）`
+            : '';
+          return `${agent} 桌面绑定：${sid}${syncText}`;
+        }).join('；');
+        renderProviderSettings(); settingsDialog.showModal();
+      });
+      document.getElementById('settings-close').onclick = () => settingsDialog.close();
+      document.querySelectorAll('[data-settings-tab]').forEach(button => button.onclick = () => {
+        document.getElementById('settings-api').hidden = button.dataset.settingsTab !== 'api';
+        document.getElementById('settings-room').hidden = button.dataset.settingsTab !== 'room';
+      });
+      document.querySelectorAll('[data-provider-select]').forEach(select => select.onchange = async () => {
+        const agent = select.dataset.providerSelect;
+        updateSelectTitle(select);
+        const result = await updateRoomPatch({ [agent + 'ProviderId']: select.value });
+        if (result) showToast(agent + ' API 来源已切换，将在当前房间接续历史');
+      });
+      document.getElementById('provider-new').onclick = () => { providerForm.reset(); providerForm.elements.id.value = ''; providerForm.elements.agent.disabled = false; providerForm.elements.name.focus(); };
+      providerForm.onsubmit = async event => {
+        event.preventDefault();
+        const provider = Object.fromEntries(new FormData(providerForm));
+        provider.agent = providerForm.elements.agent.value;
+        provider.mode = 'api'; provider.clearApiKey = providerForm.elements.clearApiKey.checked;
+        if (!provider.id) delete provider.id;
+        try {
+          await callTool('kilonova_room_control', { action: 'save_provider', provider, roomId: state.roomId });
+          providerForm.elements.apiKey.value = ''; settingsStatus.textContent = '预设已保存';
+        } catch (e) { providerForm.elements.apiKey.value = ''; settingsStatus.textContent = e.message; }
+      };
+      document.getElementById('provider-list').onclick = async event => {
+        const button = event.target.closest('button'); if (!button) return;
+        const id = button.dataset.providerEdit || button.dataset.providerTest || button.dataset.providerDelete;
+        const p = state.providers.find(p => p.id === id); if (!p) return;
+        if (button.dataset.providerEdit) {
+          providerForm.reset();
+          for (const key of ['id','agent','name','baseUrl','apiKeyEnv','wireApi','defaultModel']) providerForm.elements[key].value = p[key] || '';
+          providerForm.elements.customModels.value = (p.customModels || []).join('\n');
+          providerForm.elements.agent.disabled = true;
+          providerForm.elements.apiKey.value = ''; return;
+        }
+        if (button.dataset.providerDelete && !confirm('删除预设？使用它的房间将回到 CLI 默认。')) return;
+        button.disabled = true;
+        try {
+          const data = await callTool('kilonova_room_control', { action: button.dataset.providerTest ? 'test_provider' : 'delete_provider', providerId: id, roomId: state.roomId });
+          const result = data.providerModels;
+          settingsStatus.textContent = result ? `连接状态：${result.status}；模型数：${result.models.length}\n${result.error || ''}` : '预设已删除';
+        } catch(e) { settingsStatus.textContent = e.message; }
+        finally { button.disabled = false; }
+      };
+      document.getElementById('settings-room-form').onsubmit = async event => {
+        event.preventDefault(); const patch = Object.fromEntries(new FormData(event.target));
+        patch.maxRelayTurns = Number(patch.maxRelayTurns); patch.mirrorDesktopChat = patch.mirrorDesktopChat === 'true';
+        if (await updateRoomPatch(patch)) showToast('房间设置已保存');
+      };
+      document.getElementById('settings-bind-save').onclick = async () => {
+        for (const client of ['agy','codex']) await callTool('kilonova_room_control', { action: 'bind_session', roomId: state.roomId, client, sessionId: document.getElementById('settings-' + client + '-session').value.trim() });
+      };
+      document.getElementById('settings-delete-room').onclick = async () => {
+        if (!state.roomId || !confirm('删除当前房间及记录？')) return;
+        await callTool('kilonova_room_control', { action: 'delete', roomId: state.roomId }); settingsDialog.close();
+      };
 
       renderAll();
       connectToHost();

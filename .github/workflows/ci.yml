@@ -1,0 +1,59 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  test:
+    name: ${{ matrix.os }} / Node ${{ matrix.node }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+        node: [22, 24]
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js ${{ matrix.node }}
+        uses: actions/setup-node@v4
+        with:
+          node-version: ${{ matrix.node }}
+
+      - name: Syntax check all JS entrypoints and source modules
+        shell: bash
+        run: |
+          node --check bin/kilonova.js
+          for f in $(find src test -name '*.js'); do
+            node --check "$f"
+          done
+
+      - name: Run unit and integration test suite
+        env:
+          KILONOVA_INTERNAL_CHILD: ''
+        run: npm test
+
+      - name: Verify CLI version and npm pack allowlist
+        shell: bash
+        run: |
+          node --input-type=module -e '
+            import { execFileSync } from "node:child_process";
+            import fs from "node:fs";
+            const pkg = JSON.parse(fs.readFileSync("package.json", "utf8"));
+            const ver = execFileSync(process.execPath, ["bin/kilonova.js", "--version"], { encoding: "utf8" }).trim();
+            if (ver !== `kilonova v${pkg.version}`) throw new Error(`Unexpected version output: ${ver}`);
+            const npmCmd = process.platform === "win32" ? "npm.cmd" : "npm";
+            const raw = execFileSync(npmCmd, ["pack", "--dry-run", "--ignore-scripts", "--json"], {
+              encoding: "utf8",
+              shell: process.platform === "win32",
+            });
+            const [info] = JSON.parse(raw);
+            const leaked = info.files.map((f) => f.path).filter((p) => /^\.work|^(tmp|temp|test)\//.test(p));
+            if (leaked.length > 0) throw new Error(`Leaked files in tarball: ${leaked.join(", ")}`);
+            console.log(`Pack verified: ${info.files.length} files, ${info.unpackedSize} bytes, 0 leaks.`);
+          '

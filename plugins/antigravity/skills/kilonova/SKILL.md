@@ -21,6 +21,9 @@ under `~/.kilonova/` with **zero files written into your project repository** an
   pass the baton back and forth across multiple turns (`Antigravity -> @codex -> @agy -> done`),
   and watch the live transparent dialogue, tool capsules, and approval cards inside
   the **Kilonova** sidebar / **Kilonova Room** side pane (like `/swarm`).
+  - When `target: "all"` (`@双方`) is used, both agents run Turn 0 independently in read-only mode; once both complete, Kilonova's barrier automatically triggers a single Codex cross-comparison turn followed by Antigravity's review and final unified report (unless the user explicitly forbids discussion).
+- **Swarm Parallel Split (`kilonova_lease_files` + async `kilonova_delegate`)**:
+  In `dual-write` mode when work divides cleanly into disjoint files, claim separate leases for `agy` and `codex`, verify zero conflicts, launch `kilonova_delegate(..., async: true, files: [...])` for Codex while implementing your own disjoint slice in parallel, wait via `kilonova_job_status`, review the combined diff/tests, and release leases before reporting.
 - **Single-Shot Sub-Task Delegation (`kilonova_delegate`)**:
   Use when you want to stay the single primary driver and dispatch one bounded
   coding (`implement`), `review`, `adversarial_review`, `plan`, or `ask` worker job
@@ -34,6 +37,13 @@ under `~/.kilonova/` with **zero files written into your project repository** an
   test execution, and verification.
 - Either agent can act as the **primary host** and swap roles at any time through
   the same shared room ledger, advisory leases, and MCP tools.
+
+## Session Binding & Multi-Room Discipline (Important!)
+
+A single repository can host multiple topic-specific Kilonova rooms at once. To prevent cross-talk between conversations:
+- Whenever creating or binding a room (`kilonova_room_bind` or `kilonova_room_control(action="create")`), **ALWAYS pass your current Antigravity `Conversation ID` as `agySessionId`**.
+- Save the returned `roomId` and **ALWAYS pass explicit `roomId`** on every subsequent `kilonova_room_sync`, `kilonova_delegate`, `kilonova_collaborate`, `kilonova_room_control`, `kilonova_lease_files`, and `kilonova_record_handoff` call.
+- To bind or rebind a room to a specific desktop conversation later, call `kilonova_room_control({ action: "bind_session", roomId, client: "agy", sessionId: "<conversation-id>", force: true })`.
 
 ## Core Workflow
 
@@ -64,8 +74,8 @@ autonomously with live visibility in the Kilonova pane, call `kilonova_collabora
 Use `kilonova_room_control` to create, configure, approve, interrupt, or delete rooms:
 
 - **Create room (supports multiple rooms per project):** `{ "action": "create", "projectPath": "<abs-repo-path>", "name": "My Topic", "roleMode": "split", "permissionMode": "sandbox-approve", "maxRelayTurns": 6 }` — always creates a distinct new room even if `projectPath` already has other rooms.
-- **Update room settings:** `{ "action": "update", "roomId": "<id>", "roleMode": "split"|"dual-write", "permissionMode": "sandbox-approve"|"full-auto", "maxRelayTurns": 8 }`
-- **Interrupt active relay / jobs:** `{ "action": "interrupt", "roomId": "<id>" }`
+- **Update room settings:** `{ "action": "update", "roomId": "<id>", "roleMode": "split"|"dual-write", "permissionMode": "sandbox-approve"|"full-auto", "maxRelayTurns": 8, "agyModel": "...", "codexModel": "...", "agyEffort": "high", "codexEffort": "high", "agyProviderId": "...", "codexProviderId": "..." }`
+- **Interrupt active relay / jobs (supports targeted per-agent stop):** `{ "action": "interrupt", "roomId": "<id>", "target": "all"|"agy"|"codex" }`
 - **Approve or deny pending command:** `{ "action": "approve", "roomId": "<id>", "approvalId": "<approvalId>", "decision": "allow"|"deny" }`
 - **Delete room:** `{ "action": "delete", "roomId": "<id>" }`
 

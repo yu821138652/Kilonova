@@ -1,23 +1,14 @@
 #!/usr/bin/env node
 import { spawn } from 'node:child_process';
-import fs from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { DEFAULT_DATA_DIR } from '../src/store.js';
 import { createKilonovaServer } from '../src/server.js';
+import { PACKAGE_VERSION } from '../src/version.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 const KILONOVA_ROOT = path.resolve(__dirname, '..');
-
-async function readVersion() {
-  try {
-    const raw = await fs.readFile(path.join(KILONOVA_ROOT, 'package.json'), 'utf8');
-    return JSON.parse(raw).version || '0.2.0';
-  } catch {
-    return '0.2.0';
-  }
-}
 
 function printHelp() {
   console.log(`
@@ -28,6 +19,8 @@ Usage:
   kilonova mcp [--data-dir <path>]                     Start stdio MCP Server (with MCP App pane)
   kilonova hook <agy|codex> <event> [options]          Run incremental context sync hook
   kilonova install [antigravity|codex|all] [options]   Install native client plugins & MCP config
+  kilonova doctor [--data-dir <path>] [--json]         Check runtime, CLIs, plugins, hooks & data dir
+  kilonova export <roomId> [--out <file>] [options]    Export a room's ledger & dialogue to Markdown
 
 Web Server Options:
   --port, -p <port>     Port to listen on (default: 3721, env: KILONOVA_PORT)
@@ -39,7 +32,7 @@ Web Server Options:
 
 Hook Events & Options:
   <client>              agy | codex
-  <event>               session-start | pre-invocation | user-prompt
+  <event>               session-start | pre-invocation | user-prompt | stop
   --cwd <path>          Working directory to match against bound rooms (default: process.cwd())
   --data-dir <path>     Override Kilonova state directory
 
@@ -47,6 +40,11 @@ Install Options:
   --dry-run             Preview changes without writing host configs (default)
   --apply               Write Antigravity plugin & Codex config (with .bak backup)
   --uninstall           Remove Kilonova plugin/config entries (use with --apply to commit)
+
+Export Options:
+  --out, -o <file>      Write Markdown to file instead of stdout
+  --limit <n>           Only export the last N messages
+  --data-dir <path>     Override Kilonova state directory
 
 Environment overrides:
   KILONOVA_AGY_BIN      Explicit path to agy binary
@@ -273,7 +271,7 @@ async function runHookSubcommand(argv) {
     process.exit(0);
   }
   if (!opts.client || !opts.event) {
-    throw new Error('Usage: kilonova hook <agy|codex> <session-start|pre-invocation|user-prompt> [--cwd <path>]');
+    throw new Error('Usage: kilonova hook <agy|codex> <session-start|pre-invocation|user-prompt|stop> [--cwd <path>]');
   }
   const stdinText = await readStdinSafe();
   const mod = await import('../src/hooks/runner.js');
@@ -317,6 +315,113 @@ async function runInstallSubcommand(argv) {
   process.exit(typeof result?.exitCode === 'number' ? result.exitCode : 0);
 }
 
+function parseDoctorArgs(argv) {
+  const opts = {
+    dataDir: process.env.KILONOVA_DATA_DIR || DEFAULT_DATA_DIR,
+    json: false,
+    help: false,
+  };
+  for (let i = 0; i < argv.length; i += 1) {
+    const arg = argv[i];
+    if (arg === '--help' || arg === '-h') {
+      opts.help = true;
+    } else if (arg === '--json') {
+      opts.json = true;
+    } else if (arg === '--data-dir') {
+      const val = argv[++i];
+      if (!val) throw new Error('Missing value for --data-dir');
+      opts.dataDir = path.resolve(val);
+    } else if (arg.startsWith('--data-dir=')) {
+      opts.dataDir = path.resolve(arg.slice('--data-dir='.length));
+    } else {
+      throw new Error(`Unknown doctor option: ${arg}`);
+    }
+  }
+  return opts;
+}
+
+function parseExportArgs(argv) {
+  const opts = {
+    roomId: null,
+    outFile: null,
+    limit: 0,
+    dataDir: process.env.KILONOVA_DATA_DIR || DEFAULT_DATA_DIR,
+    help: false,
+  };
+  const positional = [];
+  for (let i = 0; i < argv.length; i += 1) {
+    const arg = argv[i];
+    if (arg === '--help' || arg === '-h') {
+      opts.help = true;
+    } else if (arg === '--out' || arg === '-o') {
+      const val = argv[++i];
+      if (!val) throw new Error('Missing value for --out');
+      opts.outFile = path.resolve(val);
+    } else if (arg.startsWith('--out=')) {
+      opts.outFile = path.resolve(arg.slice('--out='.length));
+    } else if (arg === '--limit') {
+      const val = Number(argv[++i]);
+      if (!Number.isInteger(val) || val <= 0) throw new Error('Invalid --limit value');
+      opts.limit = val;
+    } else if (arg.startsWith('--limit=')) {
+      const val = Number(arg.slice('--limit='.length));
+      if (!Number.isInteger(val) || val <= 0) throw new Error('Invalid --limit value');
+      opts.limit = val;
+    } else if (arg === '--data-dir') {
+      const val = argv[++i];
+      if (!val) throw new Error('Missing value for --data-dir');
+      opts.dataDir = path.resolve(val);
+    } else if (arg.startsWith('--data-dir=')) {
+      opts.dataDir = path.resolve(arg.slice('--data-dir='.length));
+    } else if (arg.startsWith('-')) {
+      throw new Error(`Unknown export option: ${arg}`);
+    } else {
+      positional.push(arg);
+    }
+  }
+  opts.roomId = positional[0] || null;
+  return opts;
+}
+
+async function runDoctorSubcommand(argv) {
+  const opts = parseDoctorArgs(argv);
+  if (opts.help) {
+    printHelp();
+    process.exit(0);
+  }
+  const mod = await import('../src/doctor.js');
+  const result = await mod.runDoctor({ dataDir: opts.dataDir });
+  if (opts.json) {
+    process.stdout.write(`${JSON.stringify(result, null, 2)}\n`);
+  } else {
+    process.stdout.write(result.summary);
+  }
+  process.exit(result.exitCode);
+}
+
+async function runExportSubcommand(argv) {
+  const opts = parseExportArgs(argv);
+  if (opts.help) {
+    printHelp();
+    process.exit(0);
+  }
+  if (!opts.roomId) {
+    throw new Error('Usage: kilonova export <roomId> [--out <file>] [--limit <n>] [--data-dir <path>]');
+  }
+  const mod = await import('../src/export.js');
+  const result = await mod.exportRoomMarkdown(opts.roomId, {
+    dataDir: opts.dataDir,
+    limit: opts.limit,
+    outFile: opts.outFile,
+  });
+  if (result.outFile) {
+    process.stdout.write(`Exported "${result.roomName}" (${result.messageCount} message(s)) to ${result.outFile}\n`);
+  } else {
+    process.stdout.write(result.markdown);
+  }
+  process.exit(0);
+}
+
 async function runWebServer(argv) {
   const opts = parseWebArgs(argv);
   if (opts.help) {
@@ -324,8 +429,7 @@ async function runWebServer(argv) {
     process.exit(0);
   }
   if (opts.version) {
-    const version = await readVersion();
-    console.log(`kilonova v${version}`);
+    console.log(`kilonova v${PACKAGE_VERSION}`);
     process.exit(0);
   }
 
@@ -380,6 +484,14 @@ async function main() {
   }
   if (subcommand === 'install') {
     await runInstallSubcommand(argv.slice(1));
+    return;
+  }
+  if (subcommand === 'doctor') {
+    await runDoctorSubcommand(argv.slice(1));
+    return;
+  }
+  if (subcommand === 'export') {
+    await runExportSubcommand(argv.slice(1));
     return;
   }
 

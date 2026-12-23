@@ -390,13 +390,51 @@ code {
 .room-status-dot.busy-agy {
   background: var(--agy-cyan);
   box-shadow: 0 0 10px var(--agy-cyan);
-  animation: pulse-dot 1.3s ease-in-out infinite;
+  animation: pulse-dot 2s ease-in-out infinite;
 }
 
 .room-status-dot.busy-codex {
   background: var(--codex-indigo);
   box-shadow: 0 0 10px var(--codex-indigo);
-  animation: pulse-dot 1.3s ease-in-out infinite;
+  animation: pulse-dot 2s ease-in-out infinite;
+}
+
+.room-approval {
+  flex: none;
+  border-radius: 12px;
+  padding: 2px 6px;
+  color: #291900;
+  background: #fbbf24;
+  font-size: 11px;
+  font-weight: 700;
+}
+
+.room-unread {
+  flex: none;
+  width: 7px;
+  height: 7px;
+  background: #38bdf8;
+  border-radius: 50%;
+}
+
+.chat-stream > .history-entry { animation: none; }
+
+.history-more {
+  align-self: center;
+  flex: none;
+  padding: 6px 12px;
+  background: transparent;
+  color: var(--text-secondary);
+  font-size: 12px;
+  border: none;
+  cursor: pointer;
+}
+.history-more:hover { color: var(--agy-cyan); }
+.history-more:disabled { opacity: .55; cursor: wait; }
+
+@media (prefers-reduced-motion: reduce) {
+  .room-status-dot.busy-agy, .room-status-dot.busy-codex { animation: none; }
+  .room-item { transition: none; }
 }
 
 .room-item-body {
@@ -1027,7 +1065,7 @@ code {
   display: flex;
   flex-direction: column;
   gap: 14px;
-  scroll-behavior: smooth;
+  overflow-anchor: none;
 }
 
 .chat-welcome-banner {
@@ -1863,6 +1901,13 @@ code {
   flex-wrap: wrap;
   gap: 8px;
   margin-bottom: 9px;
+}
+
+.composer-toolbar .icon-btn {
+  width: auto;
+  padding: 0 8px;
+  white-space: nowrap;
+  font-size: 12px;
 }
 
 .target-selector {
@@ -2718,6 +2763,22 @@ code {
   box-shadow: 0 0 0 3px rgba(34, 211, 238, 0.14);
 }
 
+.input-with-action {
+  display: flex;
+  align-items: stretch;
+  gap: 8px;
+}
+
+.input-with-action input {
+  flex: 1;
+  min-width: 0;
+}
+
+.btn-browse-folder {
+  flex-shrink: 0;
+  white-space: nowrap;
+}
+
 .form-row-2 {
   display: grid;
   grid-template-columns: 1fr 1fr;
@@ -3015,3 +3076,16 @@ code {
     grid-template-columns: 1fr;
   }
 }
+
+/* Image input and message previews */
+.pending-images,.msg-attachments { display:flex; flex-wrap:wrap; gap:8px; margin:8px 0; }
+.pending-images:empty,.msg-attachments:empty { display:none; }
+.pending-image { position:relative; display:inline-flex; }
+.pending-image button,.msg-attachments button { padding:0; border:1px solid #64748b; border-radius:8px; background:transparent; cursor:pointer; overflow:hidden; }
+.pending-image img,.msg-attachments img { display:block; width:92px; height:76px; object-fit:cover; }
+.pending-image .remove-image { position:absolute; top:-5px; right:-5px; width:22px; height:22px; border-radius:50%; background:#1e293b; color:white; }
+.composer.drag-over { outline:2px solid #22d3ee; outline-offset:-2px; background:rgba(34,211,238,.14); }
+.image-lightbox { position:fixed; inset:0; z-index:10000; background:rgba(0,0,0,.88); display:flex; align-items:center; justify-content:center; }
+.image-lightbox[hidden] { display:none; }
+.image-lightbox img { max-width:94vw; max-height:90vh; object-fit:contain; }
+.image-lightbox>button { position:absolute; right:20px; top:14px; font-size:30px; color:white; background:#1e293b; border:0; border-radius:6px; cursor:pointer; }

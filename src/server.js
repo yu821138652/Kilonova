@@ -3,13 +3,13 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { DEFAULT_DATA_DIR, RoomStore } from './store.js';
-import { OrchestratorManager } from './orchestrator.js';
 import { SharedHub } from './hub.js';
+import { pickFolder } from './folder-picker.js';
+import { PACKAGE_VERSION } from './version.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 const DEFAULT_PUBLIC_DIR = path.resolve(__dirname, '..', 'public');
-const PACKAGE_JSON_PATH = path.resolve(__dirname, '..', 'package.json');
 
 const MIME_TYPES = {
   '.html': 'text/html; charset=utf-8',
@@ -26,16 +26,68 @@ const MIME_TYPES = {
   '.woff2': 'font/woff2',
 };
 
-const MAX_BODY_BYTES = 4 * 1024 * 1024;
+const MAX_BODY_BYTES = 24 * 1024 * 1024;
 const HUB_POLL_INTERVAL_MS = 1500;
+const LOOPBACK_HOSTS = new Set(['127.0.0.1', 'localhost', '::1', '[::1]']);
 
-async function readPackageVersion() {
+function normalizeHostname(rawHost) {
+  if (!rawHost || typeof rawHost !== 'string') return '';
+  const trimmed = rawHost.trim().toLowerCase();
+  if (!trimmed) return '';
   try {
-    const raw = await fs.readFile(PACKAGE_JSON_PATH, 'utf8');
-    return JSON.parse(raw).version || '0.2.0';
+    const parsed = new URL(`http://${trimmed}`);
+    return parsed.hostname.toLowerCase();
   } catch {
-    return '0.2.0';
+    return '';
   }
+}
+
+function isAllowedHost(hostname, configuredHost) {
+  if (!hostname) return false;
+  if (LOOPBACK_HOSTS.has(hostname)) return true;
+  const normConfigured = normalizeHostname(configuredHost);
+  if (normConfigured && normConfigured !== '0.0.0.0' && normConfigured !== '::' && hostname === normConfigured) {
+    return true;
+  }
+  return false;
+}
+
+function validateLocalHttpRequest(req, { host, actualPort }) {
+  const hostHeader = req.headers.host;
+  if (hostHeader) {
+    const reqHostname = normalizeHostname(hostHeader);
+    if (!isAllowedHost(reqHostname, host)) {
+      return 'Forbidden: invalid Host header';
+    }
+  }
+
+  const secFetchSite = typeof req.headers['sec-fetch-site'] === 'string'
+    ? req.headers['sec-fetch-site'].trim().toLowerCase()
+    : '';
+  if (secFetchSite === 'cross-site') {
+    return 'Forbidden: cross-site request rejected';
+  }
+
+  const origin = typeof req.headers.origin === 'string' ? req.headers.origin.trim() : '';
+  if (origin) {
+    if (origin === 'null') {
+      return 'Forbidden: null Origin rejected';
+    }
+    let parsedOrigin;
+    try {
+      parsedOrigin = new URL(origin);
+    } catch {
+      return 'Forbidden: malformed Origin header';
+    }
+    if (!['http:', 'https:'].includes(parsedOrigin.protocol) || !isAllowedHost(parsedOrigin.hostname.toLowerCase(), host)) {
+      return 'Forbidden: cross-origin request rejected';
+    }
+    if (actualPort && parsedOrigin.port && Number(parsedOrigin.port) !== Number(actualPort)) {
+      return 'Forbidden: cross-port Origin rejected';
+    }
+  }
+
+  return null;
 }
 
 async function getFileSig(filePath) {
@@ -153,8 +205,9 @@ export async function createKilonovaServer({
   publicDir = DEFAULT_PUBLIC_DIR,
   detectClisFn = null,
   adapterFactories = null,
+  pickFolderFn = null,
 } = {}) {
-  const version = await readPackageVersion();
+  const version = PACKAGE_VERSION;
   const store = new RoomStore(dataDir);
   await store.init();
 
@@ -165,11 +218,7 @@ export async function createKilonovaServer({
   });
   await hub.init();
 
-  const orchestrator = new OrchestratorManager({
-    store,
-    detectClisFn,
-    adapterFactories,
-  });
+  const orchestrator = hub.orchestrator;
 
   // Forward in-process SharedHub mutations directly to connected room SSE sessions
   const broadcastHubEvent = (roomId, event, data) => {
@@ -201,13 +250,21 @@ export async function createKilonovaServer({
     }
 
     const roomDir = store.getRoomDir(roomId);
+    const existingMessages = await store.getMessages(roomId, { limit: 40 }).catch(() => []);
     const sigs = {
       ledger: await getFileSig(path.join(roomDir, 'ledger.json')),
       leases: await getFileSig(path.join(roomDir, 'leases.json')),
       jobs: await getFileSig(path.join(roomDir, 'jobs.json')),
+      messages: await getFileSig(path.join(roomDir, 'messages.jsonl')),
     };
 
-    const record = { count: 1, timer: null, sigs, busy: false };
+    const record = {
+      count: 1,
+      timer: null,
+      sigs,
+      seenMessageIds: new Set(existingMessages.map((m) => m.id).filter(Boolean)),
+      busy: false,
+    };
     record.timer = setInterval(async () => {
       if (record.busy) return;
       record.busy = true;
@@ -231,6 +288,35 @@ export async function createKilonovaServer({
           record.sigs.jobs = nextJobs;
           const jobs = await hub.listJobs(roomId);
           session.broadcast('job_updated', { job: jobs[0] || null, jobs });
+        }
+
+        const nextMessages = await getFileSig(path.join(roomDir, 'messages.jsonl'));
+        if (nextMessages !== record.sigs.messages) {
+          record.sigs.messages = nextMessages;
+          const recent = await store.getMessages(roomId, { limit: 40 });
+          let pushed = false;
+          for (const msg of recent) {
+            if (!msg?.id || record.seenMessageIds.has(msg.id)) continue;
+            record.seenMessageIds.add(msg.id);
+            pushed = true;
+            session.broadcast('message_complete', {
+              messageId: msg.id,
+              turnId: msg.turnId ?? null,
+              sender: msg.sender,
+              text: msg.text || '',
+              aborted: Boolean(msg.aborted),
+              sessionId: null,
+              message: msg,
+            });
+          }
+          if (record.seenMessageIds.size > 400) {
+            record.seenMessageIds = new Set(recent.map((m) => m.id).filter(Boolean));
+          }
+          if (pushed) {
+            const latestRoom = await store.getRoom(roomId);
+            if (latestRoom) session.room = latestRoom;
+            session.broadcast('room_updated', { room: { ...session.room }, status: session.getStatus() });
+          }
         }
       } catch {
         // Ignore transient read errors during cross-process atomic replace
@@ -256,6 +342,12 @@ export async function createKilonovaServer({
 
   const server = http.createServer(async (req, res) => {
     try {
+      const securityError = validateLocalHttpRequest(req, { host, actualPort });
+      if (securityError) {
+        sendError(res, 403, securityError);
+        return;
+      }
+
       const url = new URL(req.url || '/', `http://${req.headers.host || `${host}:${actualPort}`}`);
       const pathname = url.pathname;
       const method = (req.method || 'GET').toUpperCase();
@@ -274,10 +366,36 @@ export async function createKilonovaServer({
         return;
       }
 
+      // Native OS folder picker
+      if (method === 'POST' && pathname === '/api/system/pick-folder') {
+        const body = await readJsonBody(req);
+        const picker = typeof pickFolderFn === 'function' ? pickFolderFn : pickFolder;
+        const picked = await picker({
+          initialDir: typeof body.initialDir === 'string' ? body.initialDir : '',
+          title: typeof body.title === 'string' && body.title.trim() ? body.title.trim() : 'Open workspace',
+        });
+        sendJson(res, 200, {
+          ok: true,
+          cancelled: Boolean(picked?.cancelled || !picked?.path),
+          path: picked?.path || null,
+        });
+        return;
+      }
+
       // Rooms collection
+      const providerMatch = pathname.match(/^\/api\/providers(?:\/([^/]+)(?:\/(test))?)?$/);
+      if (providerMatch) {
+        const id = providerMatch[1] && decodeURIComponent(providerMatch[1]);
+        if (method === 'GET' && !id) sendJson(res, 200, { providers: await hub.listProviders() });
+        else if (method === 'POST' && providerMatch[2] === 'test') sendJson(res, 200, await hub.testProvider(id));
+        else if ((method === 'POST' && !id) || (method === 'PUT' && id)) sendJson(res, 200, { provider: await hub.saveProvider({ ...await readJsonBody(req), ...(id ? { id } : {}) }), providers: await hub.listProviders() });
+        else if (method === 'DELETE' && id) { await hub.deleteProvider(id); sendJson(res, 200, { providers: await hub.listProviders() }); }
+        else sendError(res, 405, 'Method not allowed');
+        return;
+      }
       if (pathname === '/api/rooms') {
         if (method === 'GET') {
-          const rooms = await orchestrator.listRooms();
+          const rooms = await hub.listRooms();
           sendJson(res, 200, { rooms });
           return;
         }
@@ -299,6 +417,8 @@ export async function createKilonovaServer({
             return;
           }
 
+          await hub.providers.resolve('agy', body.agyProviderId);
+          await hub.providers.resolve('codex', body.codexProviderId);
           const room = await orchestrator.createRoom({
             ...body,
             projectPath: resolvedProject,
@@ -316,7 +436,7 @@ export async function createKilonovaServer({
 
         // DELETE /api/rooms/:id
         if (method === 'DELETE' && !subPath) {
-          const deleted = await orchestrator.deleteRoom(roomId);
+          const deleted = await hub.deleteRoom(roomId);
           if (!deleted) {
             sendError(res, 404, `Room not found: ${roomId}`);
             return;
@@ -331,9 +451,32 @@ export async function createKilonovaServer({
           return;
         }
 
+        if (method === 'GET' && subPath.startsWith('attachments/')) {
+          try {
+            const attachment = await store.readAttachment(roomId, decodeURIComponent(subPath.slice('attachments/'.length)));
+            if (!attachment) { sendError(res, 404, 'Attachment not found'); return; }
+            res.writeHead(200, { 'Content-Type': attachment.mimeType, 'Cache-Control': 'private, max-age=3600', 'X-Content-Type-Options': 'nosniff' });
+            res.end(attachment.buffer);
+          } catch (err) { sendError(res, 400, err.message); }
+          return;
+        }
+
+        const requestedLimit = Number(url.searchParams.get('limit'));
+        const limit = Number.isInteger(requestedLimit) && requestedLimit > 0 ? Math.min(requestedLimit, 100) : 0;
+        if (method === 'GET' && subPath === 'messages') {
+          const beforeOffset = url.searchParams.has('beforeOffset') ? Number(url.searchParams.get('beforeOffset')) : null;
+          if (beforeOffset !== null && !Number.isSafeInteger(beforeOffset)) {
+            sendError(res, 400, 'Invalid beforeOffset');
+            return;
+          }
+          const page = await store.getMessagesPage(roomId, { beforeOffset, limit: limit || 50 });
+          sendJson(res, 200, { roomId, messages: page.messages, hasMoreMessages: page.hasMore, historyCursor: page.nextCursor });
+          return;
+        }
+
         // GET /api/rooms/:id
         if (method === 'GET' && !subPath) {
-          const snapshot = await session.getSnapshot();
+          const snapshot = await session.getSnapshot({ limit });
           sendJson(res, 200, snapshot);
           return;
         }
@@ -341,7 +484,7 @@ export async function createKilonovaServer({
         // PATCH /api/rooms/:id
         if (method === 'PATCH' && !subPath) {
           const body = await readJsonBody(req);
-          const room = await session.updateRoomConfig(body);
+          const { room } = await hub.updateRoom(roomId, body);
           sendJson(res, 200, { room });
           return;
         }
@@ -358,7 +501,7 @@ export async function createKilonovaServer({
             res.flushHeaders();
           }
 
-          const snapshot = await session.getSnapshot();
+          const snapshot = await session.getSnapshot({ limit });
           writeSseEvent(res, 'snapshot', snapshot);
 
           const onSse = ({ event, data }) => {
@@ -399,8 +542,10 @@ export async function createKilonovaServer({
           const body = await readJsonBody(req);
           const message = await session.postHumanMessage({
             text: body.text,
+            images: Array.isArray(body.images) ? body.images : [],
             target: body.target,
             mode: body.mode,
+            interruptTarget: body.interruptTarget,
           });
           sendJson(res, 200, { ok: true, message });
           return;
@@ -408,7 +553,8 @@ export async function createKilonovaServer({
 
         // POST /api/rooms/:id/interrupt
         if (method === 'POST' && subPath === 'interrupt') {
-          await session.interrupt();
+          const body = await readJsonBody(req);
+          await session.interrupt({ target: body.target });
           sendJson(res, 200, { ok: true });
           return;
         }
@@ -546,6 +692,7 @@ export async function createKilonovaServer({
         err?.message?.startsWith('Invalid ') ||
         err?.message?.includes('required') ||
         err?.message?.includes('At least one')
+        || err?.message?.includes('image') || err?.message?.includes('images')
           ? 400
           : 500
       );
@@ -584,7 +731,6 @@ export async function createKilonovaServer({
     }
     roomPollers.clear();
     await hub.dispose();
-    await orchestrator.disposeAll();
     if (server.listening) {
       await new Promise((resolve) => server.close(() => resolve()));
     }

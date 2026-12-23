@@ -2,6 +2,37 @@ import { EventEmitter } from 'node:events';
 import { StringDecoder } from 'node:string_decoder';
 import { spawn } from 'node:child_process';
 
+export function isPoisonedSessionError(message) {
+  if (typeof message !== 'string') return false;
+  return /file or media data is empty, corrupted, or malformed/i.test(message)
+    || (/INVALID_ARGUMENT/i.test(message) && /unable to process input|media|file|image/i.test(message))
+    || /corrupt(?:ed)? (?:image|media|file|session|conversation|thread|history)|invalid conversation history/i.test(message)
+    || /context[_\s-]*(?:length|window)[_\s-]*exceeded|maximum context length|prompt is too long|exceeds the maximum number of tokens/i.test(message);
+}
+
+export function isPoisonedSessionReply(text) {
+  const value = typeof text === 'string' ? text.trim() : '';
+  return Boolean(value) && value.length <= 500 && value.split(/\r\n?|\n/).length <= 4
+    && /^(?:⚠️?|❌|Error:|API\s*Error:|INVALID_ARGUMENT\b|400\b)/i.test(value)
+    && isPoisonedSessionError(value);
+}
+
+// Only native turn failures are eligible. Reset and persistence errors must propagate.
+export async function sendRecoverableTurn(adapter, params, streamedText) {
+  let result;
+  try {
+    result = await adapter.sendTurn(params) || {};
+  } catch (err) {
+    if (!isPoisonedSessionError(err.message)) throw err;
+    return { error: err.message, poisonedReason: err.message };
+  }
+  const reply = result.text || streamedText();
+  const error = result.error?.message || result.error;
+  const poisonedReason = isPoisonedSessionError(error) ? error
+    : isPoisonedSessionReply(reply) ? reply.trim() : null;
+  return { ...result, error, poisonedReason };
+}
+
 export const AGENT_IDS = Object.freeze({
   AGY: 'agy',
   CODEX: 'codex',

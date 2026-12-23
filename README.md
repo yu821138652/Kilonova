@@ -6,7 +6,7 @@
 
 *让 Antigravity 与 Codex 实时显式对话、协同交付的轻量本地协作室 & 对称双端共享中枢*
 
-[![Version](https://img.shields.io/badge/version-1.0.0-818CF8)](./package.json)
+[![Version](https://img.shields.io/badge/version-1.2.0-818CF8)](./package.json)
 [![Node.js >= 22](https://img.shields.io/badge/Node.js-24%2B%20%28%3E%3D22%29-339933?logo=node.js&logoColor=white)](https://nodejs.org/)
 [![Zero Dependencies](https://img.shields.io/badge/dependencies-0-22D3EE)](#为什么选择-kilonova)
 [![License: MIT](https://img.shields.io/badge/License-MIT-F5B942.svg)](./LICENSE)
@@ -22,7 +22,7 @@
 
 同时使用 Antigravity 与 Codex 时，两个 Agent 彼此“失明”，历史上下文、代码改动与分工契约全靠人工来回复制粘贴；而同时常驻两个重型界面又非常消耗内存。
 
-**Kilonova v1.0** 是一个基于 **Node.js 24+**、**零第三方依赖**的本地协作中枢（Shared Hub），为你提供**两种无缝互通的协作形态**：
+**Kilonova v1.2** 是一个基于 **Node.js 24+**（兼容 `>= 22.0.0`）、**零第三方依赖**的本地协作中枢（Shared Hub），为你提供**两种无缝互通的协作形态**：
 
 1. **Antigravity 内置双星自主协同控制台 + 对称双端插件（推荐主力）**：安装插件后，直接点击 Antigravity Desktop **左上角侧边栏 `Kilonova`**（全屏视图）或右侧 **`Kilonova Room`** 侧边栏面板——**无需打开独立浏览器**，原地新建/切换项目房间、输入**一句话项目目标**，即刻围观 Antigravity ⇄ Codex 像 Swarm 一样全自动多轮分工接力（`Antigravity ━━✦━━▶ Codex` 双星光轨交接、折叠工具胶囊、内联命令审批卡片、随时一键打断纠偏）；同时支持与 Codex Desktop 对称主从切换与增量上下文自动同步。
 2. **可选深空独立 Web 协作室 & 可观测看板**：随时运行 `kilonova` 打开本地 Web UI，在大屏独立浏览器里使用全部群聊、审批与三标签可观测抽屉（`文件改动` / `共享账本` / `任务与租约`）。
@@ -33,7 +33,8 @@
 - **100% 保留原生生态**：直接驱动本机 `agy` 与 `codex` 原生协议与客户端，你在两侧配置好的 **Plugins、MCP Server、Skills、Rules 与认证态**全部完整生效。
 - **项目目录零侵入**：所有房间元数据、账本、租约、任务与日志全部保存在 `~/.kilonova/`，**绝不在你的业务仓库中写入任何隐藏文件**。
 - **多项目零干扰隔离**：只有显式绑定过协作房间的目录（及其子目录）才会触发增量上下文注入；在任何未绑定的普通单聊项目中，Hook 毫秒级静默退出（退出码 `0`、空输出），**零噪音、零额外 Token 消耗**。
-- **单聊 ↔ 群聊无缝衔接**：每个房间持久绑定原生 `agySessionId` 与 `codexSessionId`（Codex 线程自动同步房间命名）。随时回到原生终端继续单聊（`agy --conversation <id>` / `codex resume <id>`），回来后自动同步或一键拉取外部变更。
+- **单聊 ↔ 群聊无缝衔接与防串台隔离**：每个房间拆分持久化 `desktopId` / `workerId` / `relayId`，通过 `SessionStart` / `PreInvocation` / `UserPromptSubmit` / `Stop` Hook 自动双向镜像桌面单聊并防循环（`KILONOVA_INTERNAL_CHILD=1`，跳过 `/btw`、`/side`）；官方 Codex 线程经跨进程心跳租约协调写入，避免多端冲突或重复建新线程。
+- **跨进程一致与本地安全边界**：房间、账本、租约、任务、游标与自定义 API 提供商统一走跨进程文件锁事务；本地 HTTP 服务启用 `Host` / `Origin` / `Sec-Fetch-Site` 防 DNS Rebinding 与 CSRF 守卫；密钥文件以 `0o600` 隔离存储并自动脱敏。
 
 ---
 
@@ -51,7 +52,7 @@
 
 ---
 
-## 核心特性（v1.0）
+## 核心特性（v1.2）
 
 ### 1. Antigravity 内置 Swarm 级双星自主协同控制台 (`ui://kilonova/room-pane`)
 - **双星协同品牌动画** 在 MCP 面板顶部点击 **`✧ 双星`** 即可观看 9 秒循环。WebGL2 实时 HDR 渲染呈现双星旋进、合并与重生。移动指针或拖动可改变视角，点击或轻触可触发共振波。
@@ -59,9 +60,15 @@
 - **一句话启动多轮自主接力**：顶部任务控制栏支持原地 **`+ 新建`** / 切换房间、`规划+实现 (split)` ⇄ `回合双写 (dual-write)`、`沙箱审批 (sandbox-approve)` ⇄ **`⚡ 权限全放开 (full-auto)`**、最大接力轮数（`4`/`6`/`8`/`12` 轮）与实时 `⏹ 中断`。底部默认选中 **`✦ 自动分工协同`**，输入一个项目目标点击 **`🚀 启动双星协同`**，Antigravity 自动审视代码库、产出紧凑 Spec 并 `@codex` 交接，Codex 编码测试后再 `@agy` 回传审阅，直至验收收敛。
 - **透明可观测、随时接管**：三标签布局以 **`💬 双星协同对话`** 为主角（搭配 **`⚡ 后台任务`** 与 **`🔒 账本与租约`**）：
   - 实时流式输出气泡 + 持久化动画双星光轨交接分割线（`Antigravity ━━✦━━▶ Codex · 第 N/M 轮接力`）
-  - 默认折叠的 **`🧠 思考过程`** 与 **`🔧 工具调用`** 单行胶囊（轮询期间保持展开状态）
+  - 默认折叠的 **`🧠 思考过程`** 与 **`🔧 工具调用`** 单行胶囊（轮询期间保持展开状态），长消息默认折叠展开
   - 醒目的内联琥珀色**审批卡片**（`✓ 允许本次` / `✕ 拒绝`）
-  - 运行中随时点击 **`⚡ 打断并纠偏`** 或 **`排队插话`**；仅在活跃期间以 1.5s 智能轮询，空闲即停零开销。
+  - **双通道并行与定向中断**：支持双端独立队列与定向停止单侧 Agent（不打断另一端）；轻量 `paneOnly` 切房路径实现毫秒级切房响应并按房间保留草稿。
+
+### 5. `@双方` 自动收敛闭环、Swarm 并行分工与自定义 API 来源（v1.2 新增）
+- **`@双方` (`target: "all"`) 自动对比收敛**：向双星同时下发任务时，双方明确知晓并发上下文并在第 0 轮只读独立分析；等双方均完成后，编排器 Barrier 自动发起唯一一次 **Codex 交叉对比与代码实测**，随后交由 **Antigravity 复核对齐并统一向你汇报**（若消息明确禁止交流则直接各自汇报）。
+- **Swarm 并行分工**：在 `dual-write` 模式下，Antigravity 可通过 `kilonova_lease_files` 划定互不重叠的文件租约并用 `kilonova_delegate(..., async: true)` 异步派发 Codex，同时并行推进自身分片，完成后合并审阅。
+- **官方登录 ⇄ 自定义 API 提供商按房间切换**：全局预设存储在 `~/.kilonova/providers.json`（`0o600` 权限、UI/MCP 仅展示脱敏 Key、输出与导出自动脱敏），支持按房间自由切换官方 CLI 登录或自定义中转/API 来源、真实模型探测、自定义模型 ID 与思考程度（`reasoningEffort`），完全隔离运行时目录、绝不污染全局登录态。
+- **跨进程事务一致性与可靠取消**：所有房间状态与账本写入由 PID 感知文件锁保护；跨进程取消后台任务区分 `cancelling` / `cancelled` 并真实中断执行端，杜绝状态回退。
 
 ### 2. 双端对称原生协作（Antigravity Plugin + Codex Companion Pack）
 - **Antigravity 原生插件**（`plugins/antigravity/` → 安装至 `~/.gemini/config/plugins/kilonova/`）：包含合规 `plugin.json`、本地 stdio `mcp_config.json`、`hooks.json`（接入 `SessionStart` 与 `PreInvocation`）、`assets/logo.svg` 与 `skills/kilonova/SKILL.md`。
@@ -92,7 +99,7 @@
 
 ---
 
-## 系统架构（v1.0）
+## 系统架构（v1.2）
 
 ```mermaid
 flowchart TB
@@ -214,7 +221,7 @@ kilonova [options]    # 别名: knova, kn
 | `--data-dir <path>` | `~/.kilonova` | `KILONOVA_DATA_DIR` | 自定义状态存储目录 |
 | `--no-open` | `false` | — | 启动后不自动打开浏览器 |
 | `--help, -h` | — | — | 查看命令行帮助 |
-| `--version, -v` | — | — | 查看版本号（`kilonova v1.0.0`） |
+| `--version, -v` | — | — | 查看版本号（`kilonova v1.2.0`） |
 
 ### 2. 本地 stdio MCP Server（含 MCP App 侧边栏资源）
 
@@ -227,10 +234,10 @@ kilonova mcp [--data-dir <path>]
 ### 3. 增量上下文同步 Hook
 
 ```bash
-kilonova hook <agy|codex> <session-start|pre-invocation|user-prompt> [--cwd <path>] [--data-dir <path>]
+kilonova hook <agy|codex> <session-start|pre-invocation|user-prompt|stop> [--cwd <path>] [--data-dir <path>]
 ```
 
-- 在**已绑定房间**的项目目录（或子目录）中：读取自上次游标以来的分层更新，输出目标客户端规范的 JSON 注入负载并推进游标。
+- 在**已绑定房间**的项目目录（或子目录）中：读取自上次游标以来的分层更新，输出目标客户端规范的 JSON 注入负载并推进游标；`stop` / `pre-invocation` / `user-prompt` 协同完成桌面单聊镜像并自动忽略内部子进程与 `/btw`、`/side` 会话。
 - 在**未绑定房间**的普通项目中：立即返回空输出（`exitCode: 0`），零干扰、零 Token 消耗。
 
 ### 4. 原生插件与配置安装器
@@ -240,8 +247,18 @@ kilonova install [antigravity|codex|all] [--dry-run|--apply|--uninstall] [--data
 ```
 
 - 默认 `--dry-run`：仅预览变更路径与配置片段，不改动任何文件。
-- `--apply`：安装 Antigravity 插件至 `~/.gemini/config/plugins/kilonova/`（不改动 Antigravity `config.json`），并幂等合并 Codex `$CODEX_HOME/config.toml`、`hooks.json`、`skills/kilonova/SKILL.md`（自动生成 `.bak` 备份）。
+- `--apply`：先全量预检所有目标配置文件（含 `hooks.json` 合法性），无误后事务化写入并在失败时自动回滚；首次修改前生成 `.bak` 备份，且后续重装或卸载**永不覆盖最初的 `.bak` 原始备份**。
 - `--uninstall --apply`：仅卸载 Kilonova 写入的插件与配置条目。
+
+### 5. 一键环境体检与房间导出
+
+```bash
+# 检查 Node.js 版本、CLI 探测、双端插件/Hook 状态与数据目录健康度
+kilonova doctor [--data-dir <path>] [--json]
+
+# 将指定房间的决策、任务、交接与对话导出为脱敏 Markdown 文档
+kilonova export <roomId> [--out <file>] [--limit <n>] [--data-dir <path>]
+```
 
 ### 环境变量覆盖
 
@@ -280,15 +297,19 @@ Kilonova 严格遵守**项目目录零侵入**原则，所有数据统一保存�
 
 ```text
 ~/.kilonova/
-├── rooms.json                     # 房间配置、项目路径、角色/权限模式、原生 Session ID 映射
+├── rooms.json                     # 房间配置、项目路径、角色/权限/模型/Provider 与会话映射
+├── providers.json                 # 全局自定义 API 提供商预设（0o600 权限，UI/MCP 仅脱敏展示）
+├── agy-host.json                  # 本地 Antigravity 宿主连接缓存（0o600 权限）
+├── provider-homes/                # 按 Provider 隔离的 CLI 运行时目录（不污染全局登录态）
 └── rooms/
     └── <roomId>/
-        ├── messages.jsonl         # 实时对话与工具/审批事件持久化日志
+        ├── messages.jsonl         # 实时对话与工具/审批事件持久化日志（支持尾部增量读取）
         ├── summary.md             # 协作上下文摘要
         ├── sync-snapshot.json     # 外部单聊变更同步基线快照
         ├── ledger.json            # 分层共享账本（决策、任务、交接记录、双端独立游标）
         ├── leases.json            # 建议性文件租约（含 TTL 自动清理）
-        └── jobs.json              # 语义后台任务状态、输出与改动文件记录
+        ├── jobs.json              # 语义后台任务状态、取消请求与改动文件记录
+        └── attachments/           # 房间私有图片附件
 ```
 
 ### 随时切回原生终端单聊
@@ -322,7 +343,11 @@ codex resume <codexSessionId>
 ## 常见问题
 
 - **提示 `Authentication required` 或登录凭证过期？**  
-  Kilonova 完全复用你本机 CLI 的原生认证态，不保存任何 API Key。若 `agy` 或 `codex` 报登录过期，直接在终端运行一次 `agy` 或 `codex` 重新登录即可恢复。
+  默认复用你本机 CLI 的原生认证态；若 `agy` 或 `codex` 报登录过期，直接在终端运行一次 `agy` 或 `codex` 重新登录即可恢复（也可在面板「⚙ 设置」中为单个房间切换自定义 API 提供商，密钥仅以 `0o600` 保存在 `~/.kilonova/providers.json`）。
+- **如何快速排查安装或运行问题？**  
+  直接运行 `kilonova doctor` 一键检查 Node 版本、CLI 路径、插件/Hook 状态与数据目录健康度。
+- **关于 Node.js 版本与 `node:sqlite`？**  
+  支持 Node.js `>= 22.0.0`（推荐 Node 24 LTS）。桌面父会话溯源优先使用内置 `node:sqlite`，在不支持的旧版 Node 22 小版本下会自动优雅降级到本地宿主 API，不影响核心功能。
 - **安装插件后会影响我其他不想双端协作的单聊项目吗？**  
   **完全不会。** 只有显式绑定过协作房间的目录（及其子目录）才会触发上下文注入；未绑定目录中 Hook 会立刻静默退出，不产生任何提示词或 Token 开销。
 - **未在业务仓库看到任何 `.kilonova` 配置文件？**  
@@ -330,10 +355,14 @@ codex resume <codexSessionId>
 
 ---
 
-## 开发与测试
+## 开发、安全与贡献
+
+- 更新日志：[CHANGELOG.md](./CHANGELOG.md)
+- 安全策略：[SECURITY.md](./SECURITY.md)
+- 贡献指南：[CONTRIBUTING.md](./CONTRIBUTING.md)
 
 ```bash
-# 运行全部单元测试（使用 Node.js 内置 node:test，覆盖 adapters / orchestrator / hub / mcp / hooks）
+# 运行全部单元测试（Node.js 内置 node:test，覆盖并发、安全、安装器、MCP、Hooks、Providers、Adapters）
 npm test
 # 或
 node --test test/*.test.js
