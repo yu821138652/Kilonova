@@ -74,15 +74,11 @@
 
 - 随时运行 `kilonova` 打开本地 Web 面板（默认 `http://127.0.0.1:3721`）：实时 SSE 推送、Git / 非 Git 工作区 Unified Diff、共享决策/任务/交接账本、后台任务取消与文件租约管理，底部一键复制原生单聊延续命令。
 
-### 4. WebGL2 HDR 双星协同品牌动画
 
 <p align="center">
   <img src="./docs/images/dual-star-film.jpg" alt="Kilonova 双星协同 WebGL2 HDR 品牌动画" width="90%" />
 </p>
 
-- 在面板顶部点击 **`✧ 双星`** 或访问独立页 `/film.html` 即可观看 9 秒实时 HDR 双星旋进、合并与重生循环（支持拖拽视角与点击共振波；详见 [docs/animation.md](./docs/animation.md)）。
-
----
 
 ## 30 秒快速开始
 
