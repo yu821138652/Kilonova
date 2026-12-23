@@ -22,9 +22,11 @@ All notable changes to **Kilonova** are documented in this file.
   - Explicit `package.json` `files` allowlist and metadata, `.gitattributes` line-ending policy, `SECURITY.md`, `CONTRIBUTING.md`, and multi-platform GitHub Actions CI (Linux / macOS / Windows × Node 22 & 24).
 
 ### Changed & Improved
-- **Instant Room Switching & Lightweight Pane Sync**:
+- **Instant Room Switching, Workspace Grouping & Composer Polish**:
   - Added `paneOnly` lightweight sync path in `kilonova_room_sync` so room switches and background polling no longer block on full workspace Git diffs or remote model probes.
-  - Manual room clicks preempt background polling immediately, discard superseded out-of-order responses, preserve per-room draft text, and offer inline retry on failure.
+  - Manual room clicks preempt background polling immediately, discard superseded out-of-order responses, remember per-room scroll positions, preserve per-room draft text, and offer inline retry on failure.
+  - Grouped rooms by project in activity order with disambiguated names, collapsed room summaries, active/pending-approval/unread indicators, and on-demand pagination for earlier history.
+  - Added one-click **Resend (`重发`)** and **Edit (`修改`)** actions on the latest human prompt in both the MCP App pane and standalone Web UI (restoring text, route target, and attached images without clearing drafts on resend).
 - **Dual-Channel Parallelism & Targeted Interrupt** (carried from v1.1.0):
   - Independent `agy` / `codex` queues and active turns, targeted per-agent interrupt, and full-length collapsible messages.
 - **Desktop Session Identity & Bidirectional 1-on-1 Mirroring**:

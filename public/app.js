@@ -3,6 +3,24 @@
 import { renderMarkdown, escapeHtml, renderDiffLines } from './markdown.js';
 
 const STORAGE_LAST_ROOM = 'kilonova:lastRoomId';
+const STORAGE_PROJECTS = 'kilonova.collapsedProjects';
+
+function readCollapsedProjects() {
+  try {
+    const keys = JSON.parse(localStorage.getItem(STORAGE_PROJECTS) || '[]');
+    return new Set(Array.isArray(keys) ? keys.filter(key => typeof key === 'string') : []);
+  } catch {
+    return new Set();
+  }
+}
+
+function saveCollapsedProjects() {
+  try {
+    localStorage.setItem(STORAGE_PROJECTS, JSON.stringify([...state.collapsedProjects]));
+  } catch {
+    // Keep the in-memory selection when browser storage is unavailable.
+  }
+}
 
 // ============================================================================
 // Application State
@@ -39,6 +57,7 @@ const state = {
   autoScrollSticky: true,
   roomEpoch: 0,
   renderedRoomId: null,
+  collapsedProjects: readCollapsedProjects(),
   roomViews: new Map(),
   seenLatestMessageId: new Map(),
   roomHistoryCache: new Map(),
@@ -193,12 +212,57 @@ async function copyText(text, label = '内容') {
   }
 }
 
-function shortenPath(fullPath) {
-  if (!fullPath) return '';
-  const clean = String(fullPath).replace(/[\\/]+$/, '');
-  const parts = clean.split(/[\\/]/).filter(Boolean);
-  if (parts.length <= 2) return clean;
-  return `${parts[0]}\\…\\${parts.slice(-2).join('\\')}`;
+function projectKey(path) {
+  const raw = (path || '').trim();
+  if (!raw) return '__unbound__';
+  const clean = raw.replace(/\\/g, '/').replace(/\/+$/, '') || '/';
+  const key = /^[a-z]:$/i.test(clean) ? clean + '/' : clean;
+  return raw.includes('\\') || /^(?:[a-z]:\/|\/\/)/i.test(key) ? key.toLowerCase() : key;
+}
+
+function groupRooms(rooms) {
+  // Map insertion order preserves both project recency and room order.
+  const groups = new Map();
+  const counts = new Map();
+  for (const room of rooms) {
+    const path = (room.projectPath || '').trim();
+    const key = projectKey(path);
+    if (!groups.has(key)) {
+      const parts = path.split(/[\\/]+/).filter(Boolean);
+      const name = !path ? '未绑定路径' : key === '/' || /^[a-z]:\/$/.test(key) ? key : parts.at(-1);
+      groups.set(key, { key, path, name, parts, rooms: [] });
+      const label = name.toLowerCase();
+      counts.set(label, (counts.get(label) || 0) + 1);
+    }
+    groups.get(key).rooms.push(room);
+  }
+  const labels = new Map();
+  for (const group of groups.values()) {
+    if (counts.get(group.name.toLowerCase()) > 1 && group.parts.length > 1) {
+      group.name = group.parts.slice(-2).join('/');
+    }
+    const label = group.name.toLowerCase();
+    const previous = labels.get(label);
+    if (previous) {
+      previous.name = previous.path || previous.name;
+      group.name = group.path || group.name;
+    }
+    labels.set(label, group);
+  }
+  return [...groups.values()];
+}
+
+function projectSummary(rooms, signals) {
+  let approvals = 0;
+  let running = false;
+  let unread = false;
+  for (const room of rooms) {
+    const status = signals.get(room.id);
+    approvals += status.approvals;
+    running ||= status.running;
+    unread ||= status.unread;
+  }
+  return { approvals, running, unread };
 }
 
 function formatTime(isoOrTs) {
@@ -363,7 +427,8 @@ async function loadRooms() {
     if (!state.activeRoomId && state.rooms.length > 0) {
       const hashMatch = window.location.hash.match(/room=([^&]+)/);
       const hashId = hashMatch ? decodeURIComponent(hashMatch[1]) : null;
-      const savedId = localStorage.getItem(STORAGE_LAST_ROOM);
+      let savedId;
+      try { savedId = localStorage.getItem(STORAGE_LAST_ROOM); } catch { /* Storage disabled. */ }
       const preferred = [hashId, savedId, state.rooms[0].id].find(
         (id) => id && state.rooms.some((r) => r.id === id)
       );
@@ -385,6 +450,31 @@ async function loadRooms() {
   }
 }
 
+function projectMarkup(group, signals, currentId, renderRoom) {
+  const { key, name, path, rooms } = group;
+  const closed = state.collapsedProjects.has(key);
+  const active = closed && rooms.some(room => room.id === currentId);
+  const { approvals, running, unread } = closed ? projectSummary(rooms, signals) : {};
+  return `
+    <section class="project-group" data-project-key="${escapeHtml(key)}">
+      <div class="project-header${active ? ' contains-active' : ''}">
+        <button type="button" class="project-toggle" aria-expanded="${!closed}" title="${escapeHtml(path || name)}">
+          <svg class="ui-icon project-arrow" viewBox="0 0 24 24" aria-hidden="true"><path d="m9 5 7 7-7 7"/></svg>
+          <svg class="ui-icon project-folder" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 19V5a1 1 0 0 1 1-1h5l3 3h8a1 1 0 0 1 1 1v11a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1Z M3 10h18"/></svg>
+          <span class="project-name">${escapeHtml(name)}</span>
+          <span class="project-count">${rooms.length}</span>
+          ${approvals ? `<span class="project-approval" title="待审批 ${approvals}" aria-label="待审批 ${approvals}">${approvals}</span>` : ''}
+          ${running ? '<span class="project-running" role="img" title="运行中" aria-label="运行中"></span>' : ''}
+          ${unread ? '<span class="project-unread" role="img" title="未读消息" aria-label="未读消息"></span>' : ''}
+        </button>
+        <button type="button" class="project-add" data-project-path="${escapeHtml(path)}" title="新建房间" aria-label="在 ${escapeHtml(name)} 新建房间">
+          <svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>
+        </button>
+      </div>
+      ${closed ? '' : `<div class="project-rooms">${rooms.map(renderRoom).join('')}</div>`}
+    </section>`;
+}
+
 function renderRoomsList() {
   dom.roomCountBadge.textContent = String(state.rooms.length);
   if (state.rooms.length === 0) {
@@ -393,39 +483,42 @@ function renderRoomsList() {
     return;
   }
 
-  dom.roomsList.innerHTML = state.rooms
-    .map((room) => {
-      const isActive = room.id === state.activeRoomId;
-      const activeAgent = (isActive && state.status?.activeAgent) || room.activeAgents?.[0] || room.activeAgent;
-      const count = isActive && state.renderedRoomId === room.id ? state.pendingApprovals.size : room.pendingApprovalsCount;
-      let dotClass = 'room-status-dot';
-      if (activeAgent === 'agy') dotClass += ' busy-agy';
-      else if (activeAgent === 'codex') dotClass += ' busy-codex';
+  const signals = new Map(state.rooms.map(room => {
+    const current = room.id === state.activeRoomId && room.id === state.renderedRoomId;
+    const running = (current && state.status?.activeAgent) || room.activeAgents?.[0] || room.activeAgent || room.busy;
+    const approvals = current ? state.pendingApprovals.size : room.pendingApprovalsCount;
+    return [room.id, { approvals: Number(approvals) || 0, running, unread: isUnread(room, state.activeRoomId) }];
+  }));
+  const renderRoom = room => {
+    const isActive = room.id === state.activeRoomId;
+    const { running, approvals: count, unread } = signals.get(room.id);
+    const dotClass = running ? 'room-status-dot busy-' + (running === 'codex' ? 'codex' : 'agy') : 'room-status-dot';
 
-      const tags = [];
-      if (room.roleMode === 'dual-write') {
-        tags.push('<span class="mini-tag tag-dual">双写</span>');
-      } else {
-        tags.push('<span class="mini-tag">规划+编码</span>');
-      }
-      if (room.permissionMode === 'full-auto') {
-        tags.push('<span class="mini-tag tag-danger">⚡ 全放开</span>');
-      }
+    const tags = [];
+    if (room.roleMode === 'dual-write') {
+      tags.push('<span class="mini-tag tag-dual">双写</span>');
+    } else {
+      tags.push('<span class="mini-tag">规划+编码</span>');
+    }
+    if (room.permissionMode === 'full-auto') {
+      tags.push('<span class="mini-tag tag-danger"><svg class="ui-icon" aria-hidden="true"><use href="#ui-bolt"/></svg> 全放开</span>');
+    }
 
-      return `
-        <div class="room-item${isActive ? ' active' : ''}" data-room-id="${escapeHtml(room.id)}">
-          <span class="${dotClass}"></span>
-          <div class="room-item-body">
-            <div class="room-item-title">${escapeHtml(room.name)}</div>
-            <div class="room-item-path" title="${escapeHtml(room.projectPath)}">${escapeHtml(shortenPath(room.projectPath))}</div>
-            <div class="room-item-tags">${tags.join('')}</div>
-          </div>
-          ${count ? `<span class="room-approval" title="待审批 ${Number(count)}" aria-label="待审批 ${Number(count)}">${Number(count)}</span>` : ''}
-          ${isUnread(room, state.activeRoomId) ? '<span class="room-unread" title="未读消息" aria-label="未读消息"></span>' : ''}
-          <button type="button" class="room-delete-btn" data-action="delete-room" data-room-id="${escapeHtml(room.id)}" title="删除房间">✕</button>
+    return `
+      <div class="room-item${isActive ? ' active' : ''}" data-room-id="${escapeHtml(room.id)}" title="${escapeHtml(room.projectPath || '未绑定路径')}">
+        <span class="${dotClass}"></span>
+        <div class="room-item-body">
+          <div class="room-item-title">${escapeHtml(room.name)}</div>
+          <div class="room-item-tags">${tags.join('')}</div>
         </div>
-      `;
-    })
+        ${count ? `<span class="room-approval" title="待审批 ${Number(count)}" aria-label="待审批 ${Number(count)}">${Number(count)}</span>` : ''}
+        ${unread ? '<span class="room-unread" title="未读消息" aria-label="未读消息"></span>' : ''}
+        <button type="button" class="room-delete-btn" data-action="delete-room" data-room-id="${escapeHtml(room.id)}" title="删除房间">✕</button>
+      </div>
+    `;
+  };
+  dom.roomsList.innerHTML = groupRooms(state.rooms)
+    .map(group => projectMarkup(group, signals, state.activeRoomId, renderRoom))
     .join('');
 }
 
@@ -507,15 +600,18 @@ async function selectRoom(roomId) {
   renderPendingImages();
   disconnectSse();
 
+  const cached = state.rooms.find(r => r.id === roomId);
+  if (cached && roomId !== state.activeRoomId && state.collapsedProjects.delete(projectKey(cached.projectPath))) {
+    saveCollapsedProjects();
+  }
   state.activeRoomId = roomId;
   updateSeen(state.rooms, roomId);
-  localStorage.setItem(STORAGE_LAST_ROOM, roomId);
+  try { localStorage.setItem(STORAGE_LAST_ROOM, roomId); } catch { /* URL still tracks the room. */ }
   window.history.replaceState(null, '', `#room=${encodeURIComponent(roomId)}`);
 
   dom.emptyState.classList.add('hidden');
   dom.roomView.classList.remove('hidden');
 
-  const cached = state.rooms.find((r) => r.id === roomId);
   if (cached) {
     state.activeRoom = cached;
     renderTopBar();
@@ -1218,10 +1314,56 @@ function renderFullTimeline() {
     frag.appendChild(createHistoryNode(entry));
   }
   dom.chatStream.appendChild(frag);
+  syncLatestHumanActions();
 }
 
 function appendTimelineEntryToDom(entry) {
   dom.chatStream.appendChild(createTimelineNode(entry));
+  syncLatestHumanActions();
+}
+
+function syncLatestHumanActions() {
+  dom.chatStream.querySelectorAll('.msg-human-actions').forEach((el) => el.remove());
+  let latestEntry = null;
+  for (let i = state.timeline.length - 1; i >= 0; i -= 1) {
+    const entry = state.timeline[i];
+    const m = entry?.data;
+    if (
+      entry?.type === 'message'
+      && m?.sender === 'human'
+      && (!m.kind || m.kind === 'chat')
+      && !m.meta?.mirrored
+      && ((m.text || '').trim() || (m.attachments || []).length > 0)
+    ) {
+      latestEntry = entry;
+      break;
+    }
+  }
+  if (!latestEntry) return;
+  const card = dom.chatStream.querySelector(`[data-entry-key="${CSS.escape(latestEntry.key)}"]`);
+  const header = card?.querySelector('.msg-header');
+  const timeEl = header?.querySelector('.msg-time');
+  if (!header || !timeEl) return;
+
+  const actions = document.createElement('span');
+  actions.className = 'msg-human-actions';
+
+  const resendBtn = document.createElement('button');
+  resendBtn.type = 'button';
+  resendBtn.className = 'msg-action-btn';
+  resendBtn.dataset.resendMsg = latestEntry.id;
+  resendBtn.title = '按原内容与目标一键重发';
+  resendBtn.textContent = '重发';
+
+  const editBtn = document.createElement('button');
+  editBtn.type = 'button';
+  editBtn.className = 'msg-action-btn';
+  editBtn.dataset.editMsg = latestEntry.id;
+  editBtn.title = '回填到输入框修改后重新发送';
+  editBtn.textContent = '修改';
+
+  actions.append(resendBtn, editBtn);
+  header.insertBefore(actions, timeEl);
 }
 
 function createHistoryNode(entry) {
@@ -1264,7 +1406,7 @@ function buildMessageNode(entry) {
   card.innerHTML = `
     <div class="msg-header">
       <span class="sender-badge">
-        <span class="sender-avatar">${avatarChar}</span>
+        <span class="sender-avatar">${sender === 'human' ? '<svg class="ui-icon" aria-hidden="true"><use href="#ui-person"/></svg>' : avatarChar}</span>
         <span>${escapeHtml(agentDisplayName(sender))}</span>
       </span>
       ${roleLabel ? `<span class="role-tag ${roleClass}">${escapeHtml(roleLabel)}</span>` : ''}
@@ -1318,7 +1460,7 @@ function createThoughtCapsuleElement(thoughtText, isRunning) {
   details.innerHTML = `
     <summary>
       <span class="capsule-chevron">▶</span>
-      ${isRunning ? '<span class="mini-spinner"></span>' : '<span>💭</span>'}
+      ${isRunning ? '<span class="mini-spinner"></span>' : '<span><svg class="ui-icon" aria-hidden="true"><use href="#ui-thought"/></svg></span>'}
       <span class="capsule-title">思考过程 (${charCount} 字符)</span>
       <span class="capsule-status ${isRunning ? 'running' : 'done'}">${isRunning ? '思考中' : '已折叠'}</span>
     </summary>
@@ -1339,7 +1481,7 @@ function createToolCapsuleElement(tool) {
     ? '<span class="mini-spinner"></span>'
     : isError
       ? '<span>✕</span>'
-      : '<span>🔧</span>';
+      : '<span><svg class="ui-icon" aria-hidden="true"><use href="#ui-tool"/></svg></span>';
 
   const summaryLine = tool.summary || tool.name || '工具调用';
   const detailText =
@@ -1444,7 +1586,7 @@ function updateMessageCardComplete(entry) {
       statusEl.textContent = '已折叠';
     }
     const spinner = thoughtCap.querySelector('.mini-spinner');
-    if (spinner) spinner.replaceWith(document.createTextNode('💭'));
+    if (spinner) spinner.outerHTML = '<span><svg class="ui-icon" aria-hidden="true"><use href="#ui-thought"/></svg></span>';
   }
 
   const contentEl = card.querySelector('.msg-content');
@@ -1467,7 +1609,7 @@ function buildRelayNode(entry) {
     <span class="relay-rail" aria-hidden="true"></span>
     <div class="relay-pill">
       <span class="relay-from-${from}">${escapeHtml(agentDisplayName(from))}</span>
-      <span class="relay-beam-glyph" aria-hidden="true">━━✦━━▶</span>
+      <span class="relay-beam-glyph" aria-hidden="true">✦</span>
       <span class="relay-to-${to}">${escapeHtml(agentDisplayName(to))}</span>
       <span class="relay-turn-meta">第 ${escapeHtml(String(r.turn))}/${escapeHtml(String(r.maxTurns))} 轮接力</span>
     </div>
@@ -1501,7 +1643,7 @@ function buildApprovalNode(entry) {
 
   card.innerHTML = `
     <div class="approval-header">
-      <span class="approval-badge">⚠ 操作审批请求</span>
+      <span class="approval-badge"><svg class="ui-icon" aria-hidden="true"><use href="#ui-shield"/></svg> 操作审批请求</span>
       <span class="approval-agent ${escapeHtml(ap.agent)}">${escapeHtml(agentDisplayName(ap.agent))}</span>
       <span class="approval-kind">${escapeHtml(ap.kind || 'action')}</span>
       <time class="msg-time">${escapeHtml(formatTime(ap.createdAt))}</time>
@@ -1522,7 +1664,7 @@ function buildErrorNode(entry) {
   card.dataset.entryKey = entry.key;
   card.innerHTML = `
     <div class="msg-header">
-      <span class="sender-badge" style="color:#fda4af">⚠ 错误提示${e.agent ? ` · ${escapeHtml(agentDisplayName(e.agent))}` : ''}</span>
+      <span class="sender-badge" style="color:#fda4af"><svg class="ui-icon" aria-hidden="true"><use href="#ui-shield"/></svg> 错误提示${e.agent ? ` · ${escapeHtml(agentDisplayName(e.agent))}` : ''}</span>
       <time class="msg-time">${escapeHtml(formatTime(e.createdAt))}</time>
     </div>
     <div class="msg-content">${escapeHtml(e.message || '未知错误')}</div>
@@ -1786,7 +1928,7 @@ function renderLedgerPanel() {
                 <div class="hub-card">
                   <div class="hub-card-top">
                     <span class="hub-badge agent-${escapeHtml(h.from || 'agy')}">${escapeHtml(agentDisplayName(h.from))}</span>
-                    <span style="color:var(--agy-gold);font-size:11px">━━▶</span>
+                    <span style="color:var(--agy-gold);font-size:11px">→</span>
                     <span class="hub-badge agent-${escapeHtml(h.to || 'codex')}">${escapeHtml(agentDisplayName(h.to))}</span>
                     <span class="hub-time">${escapeHtml(formatTime(h.createdAt))}</span>
                   </div>
@@ -2006,19 +2148,55 @@ async function patchActiveRoom(patch, successToast) {
   }
 }
 
-async function sendMessage(mode = 'queue') {
-  await state.imageReadQueue;
-  if (!state.activeRoomId || state.submitting) return;
-  const roomId = state.activeRoomId;
-  const text = dom.composerInput.value.trim();
-  const images = state.pendingImages;
-  if (!text && !images.length) return;
-  state.submitting = true;
-  state.pendingImages = [];
-  renderPendingImages();
+function setComposerTarget(nextTarget) {
+  const valid = ['agy', 'codex', 'all'].includes(nextTarget) ? nextTarget : (nextTarget === 'auto' ? 'agy' : state.target);
+  state.target = valid;
+  dom.targetSelector.querySelectorAll('.target-pill').forEach((p) => {
+    p.classList.toggle('active', p.dataset.target === state.target);
+  });
+}
 
-  dom.composerInput.value = '';
-  autoGrowTextarea();
+async function resolveWebMessageImages(message) {
+  const list = Array.isArray(message?.attachments) ? message.attachments : [];
+  if (!list.length) return [];
+  const roomId = message.roomId || state.activeRoomId;
+  const resolved = [];
+  for (const att of list.slice(0, 6)) {
+    const res = await fetch(`/api/rooms/${encodeURIComponent(roomId)}/attachments/${encodeURIComponent(att.fileName || att.id)}`);
+    if (!res.ok) throw new Error(`图片 ${att.name || att.id} 加载失败`);
+    const blob = await res.blob();
+    const dataUrl = await new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () => resolve(String(reader.result || ''));
+      reader.onerror = () => reject(new Error(`图片 ${att.name || att.id} 读取失败`));
+      reader.readAsDataURL(blob);
+    });
+    resolved.push({
+      name: att.name || att.fileName || 'image.png',
+      mimeType: att.mimeType || blob.type || 'image/png',
+      dataUrl,
+    });
+  }
+  return resolved;
+}
+
+async function sendMessage(mode = 'queue') {
+  const override = arguments.length > 1 ? arguments[1] : null;
+  const fromComposer = !override;
+  if (fromComposer) await state.imageReadQueue;
+  if (!state.activeRoomId || state.submitting) return false;
+  const roomId = state.activeRoomId;
+  const text = fromComposer ? dom.composerInput.value.trim() : String(override.text || '').trim();
+  const images = fromComposer ? state.pendingImages : (Array.isArray(override.images) ? override.images : []);
+  const target = fromComposer ? state.target : (override.target || state.target);
+  if (!text && !images.length) return false;
+  state.submitting = true;
+  if (fromComposer) {
+    state.pendingImages = [];
+    renderPendingImages();
+    dom.composerInput.value = '';
+    autoGrowTextarea();
+  }
 
   try {
     const res = await apiFetch(`/api/rooms/${encodeURIComponent(roomId)}/messages`, {
@@ -2026,25 +2204,72 @@ async function sendMessage(mode = 'queue') {
       body: {
         text,
         images,
-        target: state.target,
+        target,
         mode,
       },
     });
-    if (state.activeRoomId !== roomId) return;
+    if (state.activeRoomId !== roomId) return true;
     if (res?.message) {
       addOrUpdateMessageFromPayload(res.message, { streaming: false, render: true });
     }
     scrollToBottom();
+    return true;
   } catch (err) {
-    if (state.activeRoomId === roomId) {
+    if (fromComposer && state.activeRoomId === roomId) {
       dom.composerInput.value = [text, dom.composerInput.value].filter(Boolean).join('\n');
       state.pendingImages = [...images, ...state.pendingImages];
       renderPendingImages();
+      autoGrowTextarea();
     }
-    autoGrowTextarea();
     showToast(`发送失败：${err.message}`, 'error');
+    return false;
   } finally {
     state.submitting = false;
+  }
+}
+
+async function resendWebHumanMessage(messageId, btn) {
+  const entry = state.timeline.find((e) => e.type === 'message' && e.id === messageId);
+  const m = entry?.data;
+  if (!m || state.submitting) return;
+  const roomId = state.activeRoomId;
+  if (btn) btn.disabled = true;
+  try {
+    const images = await resolveWebMessageImages(m);
+    if (state.activeRoomId !== roomId) return;
+    const rawTarget = m.meta?.targetMode || m.target;
+    const target = ['auto', 'agy', 'codex', 'all'].includes(rawTarget) ? rawTarget : state.target;
+    const ok = await sendMessage('queue', { text: (m.text || '').trim(), images, target });
+    if (ok) showToast('已重新发送该指令', 'success', 2000);
+  } catch (err) {
+    showToast(`重发失败：${err.message}`, 'error');
+  } finally {
+    if (btn) btn.disabled = false;
+  }
+}
+
+async function editWebHumanMessage(messageId, btn) {
+  const entry = state.timeline.find((e) => e.type === 'message' && e.id === messageId);
+  const m = entry?.data;
+  if (!m) return;
+  const roomId = state.activeRoomId;
+  if (btn) btn.disabled = true;
+  try {
+    const images = await resolveWebMessageImages(m);
+    if (state.activeRoomId !== roomId) return;
+    setComposerTarget(m.meta?.targetMode || m.target);
+    dom.composerInput.value = m.text || '';
+    state.pendingImages = images;
+    renderPendingImages();
+    autoGrowTextarea();
+    dom.composerInput.focus();
+    const end = dom.composerInput.value.length;
+    dom.composerInput.setSelectionRange(end, end);
+    showToast('已载入到输入框，修改后可直接发送', 'success', 2200);
+  } catch (err) {
+    showToast(`载入修改失败：${err.message}`, 'error');
+  } finally {
+    if (btn) btn.disabled = false;
   }
 }
 
@@ -2229,6 +2454,24 @@ function bindEvents() {
 
   // Rooms list clicks (select or delete)
   dom.roomsList.addEventListener('click', (ev) => {
+    const add = ev.target.closest('.project-add');
+    if (add) {
+      ev.stopPropagation();
+      openCreateModal();
+      dom.inputProjectPath.value = add.dataset.projectPath;
+      return;
+    }
+    const toggle = ev.target.closest('.project-toggle');
+    if (toggle) {
+      const group = toggle.closest('.project-group');
+      const key = group.dataset.projectKey;
+      if (!state.collapsedProjects.delete(key)) state.collapsedProjects.add(key);
+      saveCollapsedProjects();
+      const index = Array.from(dom.roomsList.children).indexOf(group);
+      renderRoomsList();
+      dom.roomsList.children[index].querySelector('.project-toggle').focus({ preventScroll: true });
+      return;
+    }
     const delBtn = ev.target.closest('[data-action="delete-room"]');
     if (delBtn) {
       ev.stopPropagation();
@@ -2285,7 +2528,7 @@ function bindEvents() {
     patchActiveRoom(
       { permissionMode: nextPerm },
       nextPerm === 'full-auto'
-        ? '⚡ 已开启当前房间权限全放开（仅影响本房间）'
+        ? '已开启当前房间权限全放开（仅影响本房间）'
         : '已切回沙箱审批模式'
     );
   });
@@ -2384,16 +2627,24 @@ function bindEvents() {
       dom.btnScrollBottom.classList.add('hidden');
     }
   });
+  dom.chatStream.addEventListener('click', (ev) => {
+    const resendBtn = ev.target.closest('[data-resend-msg]');
+    if (resendBtn) {
+      resendWebHumanMessage(resendBtn.dataset.resendMsg, resendBtn);
+      return;
+    }
+    const editBtn = ev.target.closest('[data-edit-msg]');
+    if (editBtn) {
+      editWebHumanMessage(editBtn.dataset.editMsg, editBtn);
+    }
+  });
   dom.btnScrollBottom.addEventListener('click', () => scrollToBottom(false));
 
   // Composer target selector
   dom.targetSelector.addEventListener('click', (ev) => {
     const pill = ev.target.closest('[data-target]');
     if (!pill) return;
-    state.target = pill.dataset.target;
-    dom.targetSelector.querySelectorAll('.target-pill').forEach((p) => {
-      p.classList.toggle('active', p.dataset.target === state.target);
-    });
+    setComposerTarget(pill.dataset.target);
   });
 
   // Composer textarea auto-grow & Enter to send
@@ -2564,7 +2815,7 @@ function bindImageComposer() {
     container.classList.remove('drag-over');
     const files = transferImages(ev.dataTransfer);
     if (files.length) queueImageFiles(files);
-    else showToast('当前宿主环境限制了直接拖入该文件，请点击「🖼 图片」按钮选择或使用 Ctrl+V 粘贴截图', 'warn');
+    else showToast('当前宿主环境限制了直接拖入该文件，请点击「图片」按钮选择或使用 Ctrl+V 粘贴截图', 'warn');
   });
   const box = document.getElementById('image-lightbox');
   const close = () => { box.hidden = true; box.querySelector('img').removeAttribute('src'); };

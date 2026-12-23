@@ -5,6 +5,7 @@ import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
 import { EventEmitter } from 'node:events';
+import vm from 'node:vm';
 import { createKilonovaServer } from '../src/server.js';
 import { runInstall } from '../src/installer.js';
 import { pickFolder } from '../src/folder-picker.js';
@@ -327,5 +328,150 @@ describe('Release hardening — macOS folder-picker argv safety, doctor & export
     assert.ok(!html.includes('下次桌面发言自动同步'));
     const matches = html.match(/下次桌面单聊发言自动同步/g) || [];
     assert.equal(matches.length, 2);
+  });
+
+  it('adds resend and edit actions only to the latest human prompt and preserves draft/target/images', async () => {
+    const source = await fs.readFile(path.resolve('public/mcp-app.html'), 'utf8');
+    const slice = (from, to) => {
+      const start = source.indexOf(from);
+      const end = source.indexOf(to, start);
+      assert.ok(start >= 0 && end > start, `Missing slice ${from} .. ${to}`);
+      return source.slice(start, end);
+    };
+
+    const calls = [];
+    const pills = ['auto', 'codex', 'agy', 'all'].map((t) => ({
+      dataset: { target: t },
+      active: t === 'auto',
+      classList: { toggle(cls, on) { if (cls === 'active') this.active = Boolean(on); } },
+    }));
+    pills.forEach((p) => { p.classList.toggle = (cls, on) => { if (cls === 'active') p.active = Boolean(on); }; });
+
+    let focused = false;
+    let selection = null;
+    const dom = {
+      composerInput: {
+        value: 'unsent draft',
+        focus() { focused = true; },
+        setSelectionRange(a, b) { selection = [a, b]; },
+      },
+      routePills: {
+        addEventListener() {},
+        querySelectorAll() { return pills; },
+      },
+      stream: { scrollHeight: 0, scrollTop: 0, clientHeight: 0 },
+      streamInner: { innerHTML: '' },
+      btnJump: { classList: { toggle() {} } },
+    };
+
+    const messages = [
+      { id: 'msg_h1', sender: 'human', kind: 'chat', target: 'agy', text: 'First prompt', createdAt: '2026-12-24T00:00:00Z' },
+      { id: 'msg_a1', sender: 'agy', kind: 'chat', text: 'First reply', createdAt: '2026-12-24T00:01:00Z' },
+      {
+        id: 'msg_h2',
+        sender: 'human',
+        kind: 'chat',
+        target: 'all',
+        meta: { targetMode: 'all' },
+        text: 'Latest prompt with image',
+        attachments: [{ id: 'att_1', name: 'shot.png', mimeType: 'image/png' }],
+        createdAt: '2026-12-24T00:02:00Z',
+      },
+      { id: 'msg_m1', sender: 'human', kind: 'chat', meta: { mirrored: true, client: 'agy' }, text: 'Mirrored solo', createdAt: '2026-12-24T00:03:00Z' },
+    ];
+
+    const state = {
+      connected: true,
+      roomId: 'rm_demo',
+      room: { id: 'rm_demo', name: 'Demo', projectPath: '/demo' },
+      roomEpoch: 1,
+      roomLoad: '',
+      target: 'auto',
+      submitting: false,
+      autoScroll: true,
+      hasMoreMessages: false,
+      historyCursor: null,
+      historyRequest: null,
+      roomHistoryCache: new Map(),
+      pendingImages: [],
+      pendingApprovals: [],
+      attachmentCache: new Map(),
+      attachmentLoading: new Set(),
+      attachmentFailed: new Set(),
+      expandAll: false,
+      expandedMsgs: new Set(),
+      collapsedMsgs: new Set(),
+      openDetails: new Set(),
+      lastStreamSig: '',
+    };
+
+    const ctx = vm.createContext({
+      state,
+      dom,
+      getTimeline: () => messages,
+      getActiveAgents: () => [],
+      classifyAudience: (m) => (m.sender === 'human' ? { kind: 'user', peer: m.target || 'auto' } : { kind: 'report' }),
+      isLongMessage: () => false,
+      shouldCollapseMessage: () => false,
+      actionLabel: () => '',
+      agentName: (a) => a,
+      esc: (s) => String(s ?? ''),
+      fmtTime: () => '00:00',
+      renderMarkdown: (s) => String(s ?? ''),
+      renderAttachmentGrid: () => '',
+      renderRoomsAndControls() {},
+      renderPendingImages() {},
+      autoGrow() {},
+      showToast() {},
+      mergePayload() {},
+      schedulePoll() {},
+      toggleCreateDrawer() {},
+      readView: () => null,
+      restoreView() {},
+      callTool: async (name, args) => {
+        calls.push({ name, args });
+        if (name === 'kilonova_room_control' && args.action === 'get_attachment') {
+          return { dataUrl: 'data:image/png;base64,AAAA' };
+        }
+        if (name === 'kilonova_collaborate') {
+          return { userMessage: { id: 'msg_h3', attachments: [{ id: 'att_new' }] } };
+        }
+        return {};
+      },
+    });
+
+    const code = [
+      slice('function renderStream(force = false)', 'async function updateRoomPatch(patch)'),
+      slice('function setRouteTarget(nextTarget)', 'function autoGrow()'),
+      slice('function resolveMessageTarget(message)', 'dom.btnSend.addEventListener'),
+      'this.renderStream = renderStream; this.resendHumanMessage = resendHumanMessage; this.editHumanMessage = editHumanMessage;',
+    ].join('\n');
+    vm.runInContext(code, ctx);
+
+    // 1. Only msg_h2 (latest non-mirrored human prompt) gets resend/edit buttons
+    ctx.renderStream(true);
+    assert.ok(dom.streamInner.innerHTML.includes('data-resend-msg="msg_h2"'));
+    assert.ok(dom.streamInner.innerHTML.includes('data-edit-msg="msg_h2"'));
+    assert.ok(!dom.streamInner.innerHTML.includes('data-resend-msg="msg_h1"'));
+    assert.ok(!dom.streamInner.innerHTML.includes('data-resend-msg="msg_m1"'));
+
+    // 2. Resend sends original text, target='all', and resolved image WITHOUT clearing composer draft
+    await ctx.resendHumanMessage('msg_h2');
+    const collabCall = calls.find((c) => c.name === 'kilonova_collaborate');
+    assert.ok(collabCall);
+    assert.equal(collabCall.args.goal, 'Latest prompt with image');
+    assert.equal(collabCall.args.target, 'all');
+    assert.equal(collabCall.args.images.length, 1);
+    assert.equal(collabCall.args.images[0].dataUrl, 'data:image/png;base64,AAAA');
+    assert.equal(dom.composerInput.value, 'unsent draft');
+
+    // 3. Edit loads text, images, and route target into composer and focuses at end
+    await ctx.editHumanMessage('msg_h2');
+    assert.equal(dom.composerInput.value, 'Latest prompt with image');
+    assert.equal(state.target, 'all');
+    assert.equal(pills.find((p) => p.dataset.target === 'all').active, true);
+    assert.equal(state.pendingImages.length, 1);
+    assert.equal(focused, true);
+    assert.deepEqual(selection, ['Latest prompt with image'.length, 'Latest prompt with image'.length]);
   });
 });

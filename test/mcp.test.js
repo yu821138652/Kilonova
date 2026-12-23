@@ -1487,3 +1487,38 @@ test('pane pages isolate live turns, summarize peer activity and load older reco
   assert.deepEqual(oldest.messages.map(m => m.id), ['m0', 'm1', 'm2']);
   assert.equal(oldest.hasMoreMessages, false);
 });
+
+test('MCP and Web group projects in activity order, disambiguate names and summarize collapsed rooms', async () => {
+  for (const file of ['public/mcp-app.html', 'public/app.js']) {
+    const source = await fs.readFile(file, 'utf8');
+    const mcp = file.endsWith('.html');
+    const slice = (from, to) => source.slice(source.indexOf(from), source.indexOf(to, source.indexOf(from)));
+    const state = { collapsedProjects: new Set() };
+    const context = vm.createContext({ state, esc: String, escapeHtml: String });
+    vm.runInContext(slice('function projectKey(', mcp ? 'function mergePayload(' : 'function formatTime(')
+      + slice('function projectMarkup(', mcp ? 'function roomSignals(' : 'function renderRoomsList('), context);
+    const { projectKey, groupRooms, projectMarkup } = context;
+    assert.equal(projectKey(' C:\\ '), 'c:/');
+    assert.equal(projectKey('/'), '/');
+    assert.equal(projectKey('\\\\HOST\\Share\\Repo\\'), projectKey('//host/share/repo'));
+    assert.notEqual(projectKey('/Work/A'), projectKey('/work/A'));
+    const paths = ['G:\\Team\\Orbit\\', 'D:/Work/Orbit', 'g:/team/ORBIT/', '', '/home/Studio', null];
+    const rooms = paths.map((projectPath, id) => ({ id, projectPath }));
+    const groups = groupRooms(rooms);
+    assert.deepEqual(Array.from(groups, g => g.name), ['Team/Orbit', 'Work/Orbit', '未绑定路径', 'Studio']);
+    assert.deepEqual(Array.from(groups[0].rooms, r => r.id), [0, 2]);
+    assert.equal(groups[2].key, '__unbound__');
+    assert.equal(groups[2].rooms.length, 2);
+    const indicators = new Map([[0, { approvals: 2, running: true }], [2, { approvals: 1, unread: true }]]);
+    const render = () => projectMarkup(groups[0], indicators, 0, r => 'child-' + r.id);
+    assert.match(render(), /aria-expanded="true"[\s\S]*child-0child-2/);
+    state.collapsedProjects.add(groups[0].key);
+    const closed = render();
+    assert.match(closed, /contains-active/);
+    assert.match(closed, /aria-expanded="false"/);
+    assert.match(closed, /待审批 3/);
+    assert.match(closed, /project-running/);
+    assert.match(closed, /project-unread/);
+    assert.doesNotMatch(closed, /child-/);
+  }
+});

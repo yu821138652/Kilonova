@@ -12,6 +12,21 @@
   <link rel="stylesheet" href="/styles.css" />
 </head>
 <body>
+  <svg width="0" height="0" style="position:absolute" aria-hidden="true" fill="none">
+    <defs>
+      <symbol id="ui-photo" viewBox="0 0 24 24"><path d="M5 3h14a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2Z M3 17l6-6 5 5 3-3 4 4 M17 8a1.5 1.5 0 1 1-3 0 1.5 1.5 0 1 1 3 0Z"/></symbol>
+      <symbol id="ui-refresh" viewBox="0 0 24 24"><path d="M3 10a9 9 0 0 1 15-5l3 3m0-5v5h-5 M21 14a9 9 0 0 1-15 5l-3-3m0 5v-5h5"/></symbol>
+      <symbol id="ui-stop" viewBox="0 0 24 24"><path d="M7 5h10q2 0 2 2v10q0 2-2 2H7q-2 0-2-2V7q0-2 2-2Z"/></symbol>
+      <symbol id="ui-spark" viewBox="0 0 24 24"><path d="M10 3C9 10 9 11 2 12c7 1 7 2 8 9 1-7 1-8 8-9-7-1-7-2-8-9Z M19 2v6m-3-3h6"/></symbol>
+      <symbol id="ui-bolt" viewBox="0 0 24 24"><path d="M14 2 4 14h7l-1 8 10-12h-7Z"/></symbol>
+      <symbol id="ui-person" viewBox="0 0 24 24"><path d="M16 8a4 4 0 1 1-8 0 4 4 0 0 1 8 0Z M4 21v-2a6 6 0 0 1 6-6h4a6 6 0 0 1 6 6v2"/></symbol>
+      <symbol id="ui-shield" viewBox="0 0 24 24"><path d="M12 2 4 5v6q0 7 8 11 8-4 8-11V5Z M12 7v5m0 3h.01"/></symbol>
+      <symbol id="ui-tool" viewBox="0 0 24 24"><path d="M14 6a5 5 0 0 0-5 7l-6 6a1.5 1.5 0 0 0 2 2l6-6a6 6 0 0 0 8-8l-4 4-2-2 4-4Z"/></symbol>
+      <symbol id="ui-thought" viewBox="0 0 24 24"><path d="M9 18h6m-5 3h4M9 15c0-2-4-3-4-7a7 7 0 0 1 14 0c0 4-4 5-4 7"/></symbol>
+      <symbol id="ui-lock" viewBox="0 0 24 24"><path d="M5 10h14v11H5Z M8 10V7a4 4 0 0 1 8 0v3 M12 14v3"/></symbol>
+      <symbol id="ui-send" viewBox="0 0 24 24"><path d="M3 11 21 3l-8 18-2-8Z M11 13 21 3"/></symbol>
+    </defs>
+  </svg>
   <div class="app-shell" id="app-shell">
     <!-- ==================== LEFT SIDEBAR ==================== -->
     <aside class="sidebar" id="sidebar" aria-label="协作房间导航">
@@ -76,7 +91,7 @@
           <span>新建协作房间</span>
         </button>
         <a class="btn-create-room film-launch-link" href="/film.html" target="_blank" rel="noreferrer">
-          <span aria-hidden="true">✧</span>
+          <span aria-hidden="true"><svg class="ui-icon" aria-hidden="true"><use href="#ui-spark"/></svg></span>
           <span>双星协同动画</span>
         </a>
       </div>
@@ -194,7 +209,7 @@
             <div class="control-group" title="沙箱审批模式会在高风险操作时弹出审批卡片；权限全放开仅对当前房间生效">
               <div class="perm-switch" id="perm-mode-switch" role="group" aria-label="权限模式">
                 <button type="button" class="perm-btn active" data-perm-mode="sandbox-approve">沙箱审批</button>
-                <button type="button" class="perm-btn perm-danger" data-perm-mode="full-auto">⚡ 权限全放开</button>
+                <button type="button" class="perm-btn perm-danger" data-perm-mode="full-auto"><svg class="ui-icon" aria-hidden="true"><use href="#ui-bolt"/></svg> 权限全放开</button>
               </div>
             </div>
 
@@ -209,7 +224,7 @@
 
             <!-- Interrupt Button -->
             <button type="button" class="btn-interrupt" id="btn-interrupt" disabled title="立即中断正在执行的 Agent">
-              <span class="interrupt-icon" aria-hidden="true">⏹</span>
+              <span class="interrupt-icon" aria-hidden="true"><svg class="ui-icon" aria-hidden="true"><use href="#ui-stop"/></svg></span>
               <span>立即中断</span>
             </button>
 
@@ -237,7 +252,7 @@
           <div class="pending-images" id="pending-images"></div>
           <input id="image-picker" type="file" accept="image/png,image/jpeg,image/webp,image/gif" multiple hidden />
           <div class="composer-toolbar">
-            <button type="button" class="icon-btn" id="btn-add-image" title="添加图片 / Ctrl+V 粘贴截图">🖼 图片</button>
+            <button type="button" class="icon-btn" id="btn-add-image" title="添加图片 / Ctrl+V 粘贴截图"><svg class="ui-icon" aria-hidden="true"><use href="#ui-photo"/></svg> 图片</button>
             <div class="target-selector" id="target-selector" role="group" aria-label="指定发送目标">
               <button type="button" class="target-pill target-agy active" data-target="agy">
                 <span class="star-dot dot-agy"></span>@Antigravity
@@ -268,12 +283,12 @@
               <!-- Idle Send -->
               <button type="button" class="btn-send" id="btn-send-idle">
                 <span>发送</span>
-                <span class="send-arrow" aria-hidden="true">↵</span>
+                <span class="send-arrow" aria-hidden="true"><svg class="ui-icon" aria-hidden="true"><use href="#ui-send"/></svg></span>
               </button>
               <!-- Busy Controls -->
               <div class="busy-actions hidden" id="busy-actions">
                 <button type="button" class="btn-send-interrupt" id="btn-send-interrupt" title="立即中止当前发言并优先处理你的插话">
-                  ⚡ 打断并插话
+                  <svg class="ui-icon" aria-hidden="true"><use href="#ui-bolt"/></svg> 打断并插话
                 </button>
                 <button type="button" class="btn-send-queue" id="btn-send-queue" title="等待当前回合结束后自动发送">
                   排队插入
@@ -293,7 +308,7 @@
           <span class="branch-badge" id="diff-branch-badge">—</span>
         </div>
         <div class="drawer-header-actions">
-          <button type="button" class="icon-btn" id="btn-refresh-diff" title="刷新当前面板">↻</button>
+          <button type="button" class="icon-btn" id="btn-refresh-diff" title="刷新当前面板"><svg class="ui-icon" aria-hidden="true"><use href="#ui-refresh"/></svg></button>
           <button type="button" class="icon-btn" id="btn-close-drawer" title="收起抽屉">✕</button>
         </div>
       </div>
@@ -318,7 +333,7 @@
       <div class="drawer-panel" id="drawer-panel-diff">
         <div class="drawer-sync-bar">
           <button type="button" class="btn-sync-solo" id="btn-sync-solo">
-            <span class="sync-icon" aria-hidden="true">🔄</span>
+            <span class="sync-icon" aria-hidden="true"><svg class="ui-icon" aria-hidden="true"><use href="#ui-refresh"/></svg></span>
             <span>同步外部单聊变更</span>
           </button>
           <div class="diff-summary" id="diff-summary">尚未加载工作区状态</div>
@@ -379,7 +394,7 @@
         <div class="drawer-scroll-body" id="jobs-leases-content">
           <div class="drawer-sub-section">
             <div class="drawer-sub-header">
-              <span>⚡ 后台 Worker 任务</span>
+              <span><svg class="ui-icon" aria-hidden="true"><use href="#ui-bolt"/></svg> 后台 Worker 任务</span>
               <span class="drawer-sub-count" id="jobs-sub-count">0</span>
             </div>
             <div class="drawer-cards-list" id="jobs-list">
@@ -389,7 +404,7 @@
 
           <div class="drawer-sub-section">
             <div class="drawer-sub-header">
-              <span>🔒 活跃文件租约</span>
+              <span><svg class="ui-icon" aria-hidden="true"><use href="#ui-lock"/></svg> 活跃文件租约</span>
               <span class="drawer-sub-count" id="leases-sub-count">0</span>
             </div>
             <div class="drawer-cards-list" id="leases-list">
@@ -477,7 +492,7 @@
               <label class="radio-card radio-card-danger">
                 <input type="radio" name="permissionMode" value="full-auto" />
                 <span class="radio-card-body">
-                  <strong>⚡ 权限全放开</strong>
+                  <strong><svg class="ui-icon" aria-hidden="true"><use href="#ui-bolt"/></svg> 权限全放开</strong>
                   <small>跳过确认直接执行，适合受控沙箱</small>
                 </span>
               </label>

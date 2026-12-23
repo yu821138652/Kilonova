@@ -8,38 +8,43 @@
   <style>
     :root {
       color-scheme: dark;
-      --bg-base: var(--color-background-primary, #0a0e17);
-      --bg-sidebar: var(--color-background-secondary, #0f1523);
-      --bg-surface: var(--color-background-secondary, #121929);
-      --bg-elevated: var(--color-background-tertiary, #182236);
-      --bg-card-internal: rgba(15, 22, 38, 0.72);
+      --bg-base: var(--color-background-primary, #060911);
+      --bg-sidebar: var(--color-background-secondary, #090d18);
+      --bg-surface: var(--color-background-secondary, #0e1423);
+      --bg-elevated: var(--color-background-tertiary, #151d2f);
+      --bg-card-internal: rgba(14, 20, 35, .5);
       --bg-hover: rgba(148, 163, 184, 0.1);
       --text-primary: var(--color-text-primary, #f1f5f9);
-      --text-secondary: var(--color-text-secondary, #94a3b8);
-      --text-muted: var(--color-text-tertiary, #64748b);
+      --text-secondary: var(--color-text-secondary, #aab8ce);
+      --text-muted: var(--color-text-tertiary, #8797b1);
       --border: var(--color-border-primary, rgba(148, 163, 184, 0.17));
-      --border-soft: var(--color-border-secondary, rgba(148, 163, 184, 0.1));
-      --font-sans: var(--font-sans, -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif);
+      --border-soft: var(--color-border-secondary, rgba(148, 175, 214, 0.13));
+      --font-sans: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
       --font-mono: "JetBrains Mono", "Cascadia Code", "Fira Code", Consolas, monospace;
 
-      --agy: #22d3ee;
+      --agy: #38e2f8;
       --agy-bg: rgba(34, 211, 238, 0.11);
       --agy-border: rgba(34, 211, 238, 0.3);
 
-      --codex: #818cf8;
+      --codex: #aa99ff;
       --codex-bg: rgba(129, 140, 248, 0.12);
       --codex-border: rgba(129, 140, 248, 0.32);
 
-      --report: #10b981;
+      --report: #50dfbc;
       --report-bg: rgba(16, 185, 129, 0.12);
       --report-border: rgba(16, 185, 129, 0.36);
 
-      --ok: var(--color-text-success, #10b981);
-      --warn: var(--color-text-warning, #f59e0b);
-      --danger: var(--color-text-danger, #f43f5e);
+      --ok: var(--color-text-success, #50dfbc);
+      --warn: var(--color-text-warning, #ffc164);
+      --danger: var(--color-text-danger, #ff8295);
       --code-bg: #070a12;
-      --fade-bg: #121929;
+      --fade-bg: #0e1423;
       --fade-internal: #0f1626;
+      --glass: rgba(9, 13, 24, .82);
+      --card: rgba(14, 20, 35, .82);
+      --gold: #ffd078;
+      --rim: inset 0 1px 0 rgba(255, 255, 255, .05);
+      --elevation: var(--rim), 0 6px 20px rgba(0, 0, 0, .14);
       --shadow: 0 12px 32px rgba(0, 0, 0, 0.38);
     }
 
@@ -49,29 +54,37 @@
 
     html[data-theme="light"] {
       color-scheme: light;
-      --bg-base: var(--color-background-primary, #f8fafc);
-      --bg-sidebar: var(--color-background-secondary, #f1f5f9);
+      --bg-base: var(--color-background-primary, #f6f8fc);
+      --bg-sidebar: var(--color-background-secondary, #fff);
       --bg-surface: var(--color-background-secondary, #ffffff);
-      --bg-elevated: var(--color-background-tertiary, #f1f5f9);
-      --bg-card-internal: #f8fafc;
+      --bg-elevated: var(--color-background-tertiary, #f0f4fa);
+      --bg-card-internal: #f6f8fc;
       --bg-hover: rgba(15, 23, 42, 0.05);
       --text-primary: var(--color-text-primary, #0f172a);
       --text-secondary: var(--color-text-secondary, #475569);
-      --text-muted: var(--color-text-tertiary, #64748b);
+      --text-muted: var(--color-text-tertiary, #58677e);
       --border: var(--color-border-primary, rgba(15, 23, 42, 0.14));
       --border-soft: var(--color-border-secondary, rgba(15, 23, 42, 0.08));
-      --agy: #0891b2;
+      --agy: #00677c;
       --agy-bg: rgba(8, 145, 178, 0.1);
       --agy-border: rgba(8, 145, 178, 0.3);
-      --codex: #4f46e5;
+      --codex: #5542b8;
       --codex-bg: rgba(79, 70, 229, 0.1);
       --codex-border: rgba(79, 70, 229, 0.28);
-      --report: #059669;
+      --report: #006b54;
       --report-bg: rgba(5, 150, 105, 0.1);
       --report-border: rgba(5, 150, 105, 0.32);
       --code-bg: #f1f5f9;
       --fade-bg: #ffffff;
-      --fade-internal: #f8fafc;
+      --fade-internal: #f6f8fc;
+      --glass: rgba(255, 255, 255, .84);
+      --card: #fff;
+      --gold: #ad6200;
+      --warn: #945200;
+      --ok: #006b54;
+      --danger: #b52547;
+      --rim: inset 0 1px 0 white;
+      --elevation: var(--rim), 0 3px 12px rgba(48, 68, 109, .055);
       --shadow: 0 8px 24px rgba(15, 23, 42, 0.12);
     }
 
@@ -123,14 +136,14 @@
     /* ==================== WIDE LEFT SIDEBAR (>= 860px) ==================== */
     .wide-sidebar {
       display: none;
-      width: 280px;
+      width: 288px;
       flex-shrink: 0;
       flex-direction: column;
       background: var(--bg-sidebar);
       border-right: 1px solid var(--border-soft);
       overflow-y: auto;
-      padding: 12px;
-      gap: 14px;
+      padding: 14px;
+      gap: 16px;
     }
 
     .main-column {
@@ -140,6 +153,8 @@
       flex-direction: column;
       overflow: hidden;
       position: relative;
+      background: radial-gradient(ellipse 65% 58% at 0 0, rgba(46,232,255,.055), transparent),
+        radial-gradient(ellipse 65% 58% at 100% 0, rgba(139,107,255,.055), transparent);
     }
 
     .narrow-only { display: flex; }
@@ -149,6 +164,93 @@
       .wide-sidebar { display: flex; }
       .narrow-only { display: none !important; }
       .wide-only { display: flex; }
+    }
+
+    .ui-icon {
+      width: 14px;
+      height: 14px;
+      flex: none;
+      fill: none;
+      stroke: currentColor;
+      stroke-width: 1.75;
+      stroke-linejoin: round;
+      stroke-linecap: round;
+      vertical-align: -2.5px;
+      pointer-events: none;
+    }
+
+    .room-item { position: relative; }
+    .room-item.active {
+      background: linear-gradient(105deg, var(--agy-bg), var(--codex-bg));
+      border-color: var(--border-soft);
+      box-shadow: var(--rim);
+    }
+    .room-item.active::before {
+      content: "";
+      position: absolute;
+      inset: 6px auto 6px 0;
+      width: 2px;
+      border-radius: 2px;
+      background: linear-gradient(var(--agy), var(--codex));
+      box-shadow: 2px 0 10px var(--agy-border);
+    }
+
+    .topbar {
+      position: relative;
+      backdrop-filter: blur(14px);
+      background: var(--glass);
+      box-shadow: var(--rim);
+    }
+    .topbar:has(#btn-stop:not(.hidden))::after {
+      content: "";
+      position: absolute;
+      inset: auto 0 -1px;
+      height: 1.5px;
+      background: linear-gradient(90deg, var(--agy), var(--gold), var(--codex), var(--agy)) 0 0 / 160% 100%;
+      opacity: .86;
+      animation: orbit-light 6s ease-in-out infinite alternate;
+      pointer-events: none;
+    }
+    @keyframes orbit-light { to { background-position: 100% 0; } }
+
+    .history-more {
+      position: relative;
+      margin: 0 auto;
+      padding: 5px 14px;
+      border-radius: 99px;
+      background: var(--glass);
+      border: 1px solid var(--border-soft);
+      backdrop-filter: blur(14px);
+      box-shadow: var(--rim);
+      color: var(--text-secondary);
+      font-size: 12px;
+      cursor: pointer;
+      flex: none;
+    }
+    .history-more::before, .history-more::after {
+      content: "";
+      position: absolute;
+      right: calc(100% + 9px);
+      top: 50%;
+      width: min(12vw, 110px);
+      height: 1px;
+      background: linear-gradient(90deg, transparent, var(--border));
+    }
+    .history-more::after { left: calc(100% + 9px); transform: scaleX(-1); }
+
+    .btn-send {
+      background: linear-gradient(115deg, #087eaa, #4259ca 56%, #7146cf);
+      box-shadow: inset 0 1px 0 #ffffff45, 0 3px 12px #4760c52b;
+      transition: transform .16s, box-shadow .16s;
+    }
+    .btn-send:hover:not(:disabled) {
+      transform: translateY(-1px);
+      box-shadow: inset 0 1px 0 #ffffff55, 0 4px 16px #586bf44a;
+    }
+    .btn-send:active:not(:disabled) { transform: translateY(0); }
+    @media (prefers-reduced-motion: reduce) {
+      .topbar:has(#btn-stop:not(.hidden))::after { animation: none; }
+      .btn-send:hover:not(:disabled) { transition: none; transform: none; }
     }
 
     /* Sidebar Sections */
@@ -164,22 +266,25 @@
       display: flex;
       align-items: center;
       gap: 8px;
+      margin-right: auto;
     }
     .brand-icon {
       width: 26px;
       height: 26px;
       border-radius: 7px;
-      background: var(--bg-elevated);
-      border: 1px solid var(--border-soft);
+      background: transparent;
+      border: none;
       display: inline-flex;
       align-items: center;
       justify-content: center;
       flex-shrink: 0;
+      color: var(--text-muted);
+      filter: drop-shadow(0 0 6px var(--agy-border));
     }
     .brand-title {
-      font-size: 14.5px;
-      font-weight: 800;
-      letter-spacing: 0.01em;
+      font-size: 16px;
+      font-weight: 700;
+      letter-spacing: -.025em;
     }
 
     .sb-section {
@@ -189,28 +294,63 @@
     }
     .sb-label {
       font-size: 11px;
-      font-weight: 700;
+      font-weight: 600;
       text-transform: uppercase;
-      letter-spacing: 0.04em;
-      color: var(--text-muted);
+      letter-spacing: .08em;
+      color: var(--text-secondary);
       display: flex;
       align-items: center;
       justify-content: space-between;
+    }
+
+    .project-group { flex: none; min-width: 0; }
+    .project-header, .project-toggle, .project-add {
+      display: flex;
+      align-items: center;
+      color: var(--text-secondary);
+      border-radius: 8px;
+    }
+    .project-header { padding-right: 3px; }
+    .project-header:is(:hover, :focus-within) { background: var(--bg-hover); }
+    .project-header.contains-active { background: linear-gradient(105deg, var(--agy-bg), var(--codex-bg)); }
+    .project-header.contains-active .project-folder { color: var(--agy); }
+    .project-toggle, .project-add { border: 0; background: transparent; cursor: pointer; }
+    .project-toggle { min-width: 0; flex: 1; gap: 6px; padding: 7px 5px; font-size: 12px; font-weight: 600; }
+    .project-toggle:hover { color: var(--text-primary); }
+    .project-arrow { color: var(--text-muted); transition: transform .15s ease; }
+    .project-toggle[aria-expanded="true"] .project-arrow { transform: rotate(90deg); }
+    .project-folder { color: var(--text-secondary); }
+    .project-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: left; }
+    .project-count { margin-left: auto; font-size: 11px; color: var(--text-muted); font-variant-numeric: tabular-nums; }
+    .project-add { width: 24px; height: 24px; justify-content: center; opacity: 0; }
+    .project-header:is(:hover, :focus-within) .project-add { opacity: 1; }
+    .project-add:hover { color: var(--agy); background: var(--agy-bg); }
+    .project-rooms { margin: 1px 0 3px 11px; border-left: 1px solid var(--border-soft); padding-left: 6px; }
+    .project-rooms .room-item + .room-item { margin-top: 2px; }
+    .project-approval { min-width: 17px; padding: 1px 5px; border-radius: 9px; font-size: 11px; line-height: 15px; background: var(--gold); color: #291900; }
+    .project-running, .project-unread { flex: none; width: 7px; height: 7px; border-radius: 50%; background: #459dff; }
+    .project-running { background: var(--agy); box-shadow: 0 0 8px var(--agy-border); animation: pulse 2s ease-in-out infinite; }
+    @media (hover: none) {
+      .project-add { opacity: 1; }
+    }
+    @media (prefers-reduced-motion: reduce) {
+      .project-arrow { transition: none; }
+      .project-running { animation: none; }
     }
 
     .room-list {
       display: flex;
       flex-direction: column;
       gap: 4px;
-      max-height: clamp(110px, 28vh, 220px);
+      max-height: clamp(130px, 34vh, 280px);
       overflow-y: auto;
     }
     .room-item {
       display: flex;
       align-items: center;
       justify-content: space-between;
-      gap: 6px;
-      padding: 7px 9px;
+      gap: 8px;
+      padding: 6px 10px;
       border-radius: 8px;
       border: 1px solid transparent;
       background: transparent;
@@ -219,40 +359,26 @@
       transition: background 0.14s, border-color 0.14s;
     }
     .room-item:hover { background: var(--bg-hover); }
-    .room-item.active {
-      background: var(--agy-bg);
-      border-color: var(--agy-border);
-    }
-    .room-item-main {
+    .room-item-name {
       min-width: 0;
       flex: 1;
-    }
-    .room-item-name {
-      font-size: 12.5px;
+      font-size: 13px;
       font-weight: 600;
       white-space: nowrap;
       overflow: hidden;
       text-overflow: ellipsis;
       color: var(--text-primary);
     }
-    .room-item-path {
-      font-family: var(--font-mono);
-      font-size: 10.5px;
-      color: var(--text-muted);
-      white-space: nowrap;
-      overflow: hidden;
-      text-overflow: ellipsis;
-    }
-
     /* Segmented Controls & Model/Effort Cards */
     .control-card {
-      padding: 9px 10px;
-      border-radius: 9px;
-      background: var(--bg-surface);
+      padding: 11px;
+      border-radius: 12px;
+      background: var(--card);
       border: 1px solid var(--border-soft);
       display: flex;
       flex-direction: column;
       gap: 8px;
+      box-shadow: var(--rim);
     }
     .ctrl-row {
       display: flex;
@@ -294,10 +420,11 @@
     .agent-cfg {
       display: flex;
       flex-direction: column;
-      gap: 6px;
-      padding: 8px 9px;
-      border-radius: 8px;
-      background: var(--bg-base);
+      gap: 7px;
+      padding: 10px;
+      border-radius: 10px;
+      background: var(--card);
+      box-shadow: var(--rim);
       border: 1px solid var(--border-soft);
     }
     .agent-cfg-head {
@@ -322,23 +449,22 @@
     .room-signal { flex: none; width: 7px; height: 7px; border-radius: 50%; background: #38bdf8; }
     .room-signal.running { background: var(--agy); animation: pulse 2s ease-in-out infinite; }
     .room-signal.running.codex { background: var(--codex); }
-    .room-signal.approval { background: var(--warn); width: auto; height: auto; border-radius: 9px;
+    .room-signal.approval { background: var(--gold); min-width: 17px; text-align: center; width: auto; height: auto; border-radius: 9px;
       padding: 1px 5px; font: 700 11px/14px var(--font-sans); color: #291900; }
-    .history-more { display: block; margin: 0 auto 8px; border: 0; padding: 6px 12px;
-      background: transparent; color: var(--text-secondary); font-size: 12px; cursor: pointer; }
     .history-more:hover { color: var(--agy); }
     .history-more:disabled { opacity: .55; cursor: wait; }
     .compact-select, .field-input {
       min-width: 0;
       width: 100%;
-      height: 28px;
+      height: 30px;
       padding: 0 7px;
-      border-radius: 6px;
-      border: 1px solid var(--border);
+      border-radius: 8px;
+      border: 1px solid var(--border-soft);
       background: var(--bg-surface);
       color: var(--text-primary);
-      font-size: 11.5px;
+      font-size: 12px;
       outline: none;
+      box-shadow: var(--rim);
     }
     .compact-select:focus, .field-input:focus { border-color: var(--agy); }
 
@@ -364,8 +490,7 @@
     /* ==================== TOP HEADER (MAIN COLUMN) ==================== */
     .topbar {
       flex-shrink: 0;
-      padding: 8px 12px;
-      background: var(--bg-surface);
+      padding: 11px 16px;
       border-bottom: 1px solid var(--border-soft);
       display: flex;
       flex-direction: column;
@@ -395,11 +520,12 @@
       gap: 1px;
     }
     .wide-room-title {
-      font-size: 14px;
+      font-size: 15px;
       font-weight: 700;
       white-space: nowrap;
       overflow: hidden;
       text-overflow: ellipsis;
+      letter-spacing: -.01em;
     }
     .wide-room-sub {
       font-family: var(--font-mono);
@@ -523,7 +649,7 @@
       display: flex;
       flex-direction: column;
       gap: 9px;
-      box-shadow: var(--shadow);
+      box-shadow: var(--elevation);
       z-index: 18;
     }
     .field-grid {
@@ -588,7 +714,7 @@
       overflow-anchor: none;
       flex: 1;
       overflow-y: auto;
-      padding: 14px 14px 20px;
+      padding: 18px 20px 24px;
     }
 
     .stream-inner {
@@ -597,7 +723,7 @@
       margin: 0 auto;
       display: flex;
       flex-direction: column;
-      gap: 11px;
+      gap: 13px;
     }
 
     .empty-state {
@@ -620,49 +746,48 @@
       padding: 5px 12px;
       border-radius: 999px;
       border: 1px solid var(--agy-border);
-      background: var(--bg-surface);
+      background: var(--glass);
       color: var(--agy);
       font-size: 11.5px;
       font-weight: 600;
-      box-shadow: var(--shadow);
+      box-shadow: var(--elevation);
       z-index: 10;
+      backdrop-filter: blur(14px);
     }
 
-    /* Message Cards by Audience Type */
+    /* Directives and reports frame the quieter agent exchange. */
     .msg {
-      border-radius: 11px;
-      padding: 10px 13px;
-      background: var(--bg-surface);
-      border: 1px solid var(--border-soft);
       position: relative;
+      padding: 13px 16px;
+      border-radius: 14px;
+      background: var(--card);
+      border: 1px solid var(--border-soft);
+      box-shadow: var(--elevation);
     }
-
-    /* 1. User Directive */
     .msg.aud-user {
-      background: var(--bg-elevated);
-      border-color: var(--border);
+      background: linear-gradient(120deg, var(--codex-bg), transparent 78%), var(--card);
     }
-
-    /* 2. Report to User (Highlighted, high-signal!) */
     .msg.aud-report {
-      border-color: var(--report-border);
-      border-left: 3px solid var(--report);
-      box-shadow: 0 4px 16px rgba(0, 0, 0, 0.14);
+      background: radial-gradient(ellipse 70% 80px at 15% 0, var(--report-bg), transparent), var(--card);
     }
-
-    /* 3. Internal Agent-to-Agent Collaboration (Clearly scoped!) */
+    .msg.aud-report::before, .msg.aud-internal::before {
+      content: "";
+      position: absolute;
+      inset: 13px auto 13px -1px;
+      width: 2px;
+      border-radius: 4px;
+      background: linear-gradient(var(--report), var(--gold));
+    }
     .msg.aud-internal {
+      padding: 11px 15px;
       background: var(--bg-card-internal);
-      border-style: dashed;
-      border-color: var(--border);
-      border-left-style: solid;
-      border-left-width: 3px;
+      box-shadow: var(--rim);
+      color: var(--text-secondary);
     }
-    .msg.aud-internal.sender-agy { border-left-color: var(--agy); }
-    .msg.aud-internal.sender-codex { border-left-color: var(--codex); }
-
+    .msg.aud-internal::before { background: var(--agy); opacity: .7; }
+    .msg.aud-internal.sender-codex::before { background: var(--codex); }
     @media (min-width: 860px) {
-      .msg.aud-internal { margin-left: 18px; }
+      .msg.aud-internal { margin-left: 24px; }
     }
 
     .msg.kind-error {
@@ -674,8 +799,8 @@
       display: flex;
       align-items: center;
       flex-wrap: wrap;
-      gap: 6px;
-      margin-bottom: 7px;
+      gap: 8px;
+      margin-bottom: 9px;
       font-size: 12px;
     }
 
@@ -683,25 +808,25 @@
       display: inline-flex;
       align-items: center;
       gap: 4px;
-      font-size: 10.5px;
-      font-weight: 700;
-      padding: 1px 7px;
+      font-size: 11px;
+      font-weight: 600;
+      padding: 2px 8px;
       border-radius: 999px;
       white-space: nowrap;
     }
     .aud-badge.report {
       background: var(--report-bg);
-      border: 1px solid var(--report-border);
+      border: 1px solid transparent;
       color: var(--report);
     }
     .aud-badge.internal {
-      background: var(--bg-elevated);
-      border: 1px solid var(--border);
+      background: transparent;
+      border: 1px solid var(--border-soft);
       color: var(--text-secondary);
     }
     .aud-badge.user {
-      background: var(--bg-base);
-      border: 1px solid var(--border);
+      background: var(--glass);
+      border: 1px solid var(--border-soft);
       color: var(--text-primary);
     }
 
@@ -861,15 +986,34 @@
       text-overflow: ellipsis;
       white-space: nowrap;
     }
+    .relay { --from: var(--agy); --to: var(--codex); }
+    .relay.from-codex { --from: var(--codex); --to: var(--agy); }
+    .relay::before { background: linear-gradient(90deg, transparent, var(--from)); }
+    .relay::after { background: linear-gradient(90deg, var(--to), transparent); }
+    .relay::before, .relay::after { opacity: .48; }
+    .relay .sys-pill {
+      background: var(--glass);
+      box-shadow: var(--rim);
+      backdrop-filter: blur(14px);
+      padding: 5px 13px;
+      gap: 8px;
+      flex-wrap: wrap;
+      justify-content: center;
+      color: var(--text-secondary);
+    }
+    .relay-beam { display: inline-flex; align-items: center; color: var(--gold); gap: 3px; }
+    .relay-beam::before, .relay-beam::after { content: ""; width: 13px; height: 1px; }
+    .relay-beam::before { background: linear-gradient(90deg, var(--from), var(--gold)); }
+    .relay-beam::after { background: linear-gradient(90deg, var(--gold), var(--to)); }
     .sys-pill .c-agy { color: var(--agy); font-weight: 700; }
     .sys-pill .c-codex { color: var(--codex); font-weight: 700; }
 
     /* Collapsible Steps (Thinking & Tool calls) */
     .steps-box {
-      margin-bottom: 7px;
-      border-radius: 7px;
+      margin-bottom: 9px;
+      border-radius: 9px;
       border: 1px solid var(--border-soft);
-      background: var(--bg-base);
+      background: var(--glass);
       overflow: hidden;
     }
     .steps-box > summary {
@@ -877,7 +1021,7 @@
       display: flex;
       align-items: center;
       gap: 7px;
-      padding: 5px 9px;
+      padding: 6px 10px;
       font-size: 11.2px;
       color: var(--text-secondary);
       cursor: pointer;
@@ -920,20 +1064,21 @@
     .step-tool-state.error { color: var(--danger); }
 
     /* Markdown */
-    .msg-body { font-size: 13.2px; word-break: break-word; }
+    .msg-body { font-size: 14px; line-height: 1.64; word-break: break-word; }
     .msg-body > :first-child { margin-top: 0; }
     .msg-body > :last-child { margin-bottom: 0; }
     .md-p { margin: 0 0 7px; }
-    .md-h { margin: 11px 0 5px; font-weight: 700; line-height: 1.35; }
-    .md-h1 { font-size: 15px; }
-    .md-h2 { font-size: 14px; }
-    .md-h3, .md-h4 { font-size: 13.2px; }
+    .md-h { margin: 15px 0 7px; letter-spacing: -.01em; font-weight: 700; line-height: 1.35; }
+    .md-h1 { font-size: 17px; }
+    .md-h2 { font-size: 16px; }
+    .md-h3, .md-h4 { font-size: 15px; }
     .md-list { margin: 4px 0 7px; padding-left: 20px; }
-    .md-list li { margin: 2px 0; }
-    .md-blockquote { margin: 6px 0; padding: 4px 10px; border-left: 2px solid var(--border); color: var(--text-secondary); }
+    .md-list li { margin: 3px 0; }
+    .md-list li::marker { color: var(--text-muted); }
+    .md-blockquote { margin: 8px 0; padding: 7px 12px; background: var(--bg-hover); border-left: 2px solid var(--codex); color: var(--text-secondary); }
     .md-inline-code { font-size: 11.8px; padding: 1px 5px; border-radius: 4px; background: var(--code-bg); border: 1px solid var(--border-soft); }
     .md-code-block { margin: 8px 0; border-radius: 8px; border: 1px solid var(--border-soft); background: var(--code-bg); overflow: hidden; }
-    .md-code-head { display: flex; align-items: center; justify-content: space-between; padding: 4px 10px; border-bottom: 1px solid var(--border-soft); font-family: var(--font-mono); font-size: 10.5px; color: var(--text-muted); }
+    .md-code-head { background: var(--bg-hover); display: flex; align-items: center; justify-content: space-between; padding: 4px 10px; border-bottom: 1px solid var(--border-soft); font-family: var(--font-mono); font-size: 10.5px; color: var(--text-muted); }
     .md-copy-btn { border: none; background: transparent; color: var(--text-secondary); font-size: 11px; padding: 1px 5px; border-radius: 4px; }
     .md-copy-btn:hover { background: var(--bg-hover); color: var(--text-primary); }
     .md-pre { margin: 0; padding: 8px 10px; overflow-x: auto; font-family: var(--font-mono); font-size: 11.6px; line-height: 1.5; }
@@ -943,9 +1088,9 @@
     .diff-hunk { color: var(--agy); }
     html[data-theme="light"] .diff-add { color: #047857; }
     html[data-theme="light"] .diff-del { color: #be123c; }
-    .md-table-wrap { overflow-x: auto; margin: 8px 0; }
+    .md-table-wrap { overflow-x: auto; margin: 10px 0; border-radius: 8px; border: 1px solid var(--border-soft); }
     .md-table { width: 100%; border-collapse: collapse; font-size: 12px; }
-    .md-table th, .md-table td { padding: 5px 8px; border: 1px solid var(--border-soft); text-align: left; vertical-align: top; }
+    .md-table th, .md-table td { padding: 7px 10px; border-bottom: 1px solid var(--border-soft); text-align: left; vertical-align: top; }
     .md-table th { background: var(--bg-elevated); font-weight: 600; }
     .mention-pill { display: inline-block; padding: 0 5px; border-radius: 4px; font-weight: 600; font-size: 11.8px; }
     .mention-agy { background: var(--agy-bg); color: var(--agy); }
@@ -954,38 +1099,70 @@
 
     /* Approval Card */
     .approval-card {
-      border-radius: 11px;
-      padding: 11px 13px;
-      background: rgba(245, 158, 11, 0.08);
-      border: 1px solid rgba(245, 158, 11, 0.42);
+      border-radius: 13px;
+      padding: 13px 16px;
+      background: linear-gradient(110deg, rgba(255, 179, 65, .10), transparent), var(--card);
+      border: 1px solid rgba(222, 151, 53, .32);
       display: flex;
       flex-direction: column;
       gap: 8px;
+      box-shadow: var(--elevation);
     }
     .approval-code { margin: 0; padding: 7px 9px; border-radius: 6px; background: var(--code-bg); font-family: var(--font-mono); font-size: 11.5px; overflow-x: auto; }
     .approval-actions { display: flex; gap: 8px; }
-    .btn-allow { height: 28px; padding: 0 12px; border-radius: 7px; border: 1px solid rgba(16, 185, 129, 0.5); background: rgba(16, 185, 129, 0.16); color: var(--ok); font-size: 12px; font-weight: 700; }
-    .btn-deny { height: 28px; padding: 0 12px; border-radius: 7px; border: 1px solid rgba(244, 63, 94, 0.45); background: rgba(244, 63, 94, 0.14); color: var(--danger); font-size: 12px; font-weight: 700; }
+    .btn-allow { height: 28px; padding: 0 15px; border-radius: 7px; border: 1px solid rgba(16, 185, 129, 0.5); background: rgba(16, 185, 129, 0.16); color: var(--ok); font-size: 12px; font-weight: 700; }
+    .btn-deny { height: 28px; padding: 0 15px; border-radius: 7px; border: 1px solid rgba(244, 63, 94, 0.45); background: rgba(244, 63, 94, 0.14); color: var(--danger); font-size: 12px; font-weight: 700; }
+
+    .btn-allow, .btn-deny { box-shadow: var(--rim); }
+    .btn-allow:hover, .btn-deny:hover { border-color: currentColor; }
+    .approval-card > div:first-child { flex-wrap: wrap; gap: 6px; overflow-wrap: anywhere; }
+    .brand-settings { width: 28px; padding: 0; }
+    .sb-brand .btn-primary { height: 28px; box-shadow: var(--rim); border-radius: 8px; }
+    html[data-theme="light"] :is(.room-signal.approval, .project-approval) { color: #fff; }
+    .room-signal.running { box-shadow: 0 0 9px var(--agy-border); }
+    .room-signal.running.codex { box-shadow: 0 0 9px var(--codex-border); }
+    .room-signal.unread { background: #459dff; }
+    .room-select:focus, .compact-select:focus, button:focus-visible {
+      outline: 2px solid var(--agy-border);
+      outline-offset: 1px;
+    }
+    #q-models { max-width: 100%; }
+    #q-models span { overflow: hidden; text-overflow: ellipsis; }
+    #sb-models-sec .control-card {
+      padding: 0;
+      background: none;
+      border: 0;
+      box-shadow: none;
+    }
+    .agent-cfg-head { margin-bottom: 2px; }
+    html[data-theme="light"] .toast.warn { background: #fff6df; }
+    .route-pill.active { box-shadow: var(--rim); }
+    .steps-chev { display: inline-flex; }
 
     /* Bottom Composer */
     .composer-wrap {
       flex-shrink: 0;
-      padding: 8px 14px 12px;
-      background: var(--bg-base);
-      border-top: 1px solid var(--border-soft);
+      padding: 9px 20px 16px;
+      background: transparent;
+      border-top: 0;
     }
     .composer-box {
       max-width: 860px;
       margin: 0 auto;
-      border-radius: 11px;
+      border-radius: 16px;
       border: 1px solid var(--border);
-      background: var(--bg-surface);
-      padding: 8px 10px 7px;
+      background: var(--glass);
+      padding: 12px 13px 10px;
       display: flex;
       flex-direction: column;
       gap: 6px;
+      box-shadow: var(--elevation);
+      backdrop-filter: blur(14px);
     }
-    .composer-box:focus-within { border-color: var(--agy-border); }
+    .composer-box:focus-within {
+      border-color: var(--agy-border);
+      box-shadow: var(--rim), -4px 0 18px var(--agy-bg), 5px 0 22px var(--codex-bg);
+    }
     .composer-input {
       width: 100%;
       min-height: 36px;
@@ -1002,7 +1179,7 @@
     .composer-bar { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
     .route-pills { display: inline-flex; align-items: center; gap: 4px; }
     .route-pill {
-      height: 24px;
+      height: 27px;
       padding: 0 8px;
       border-radius: 999px;
       border: 1px solid transparent;
@@ -1010,20 +1187,25 @@
       color: var(--text-muted);
       font-size: 11.4px;
       font-weight: 600;
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
     }
     .route-pill:hover { color: var(--text-primary); background: var(--bg-hover); }
     .route-pill.active { background: var(--agy-bg); border-color: var(--agy-border); color: var(--agy); }
     .route-pill[data-target="codex"].active { background: var(--codex-bg); border-color: var(--codex-border); color: var(--codex); }
 
     .btn-send {
-      height: 28px;
+      height: 31px;
       padding: 0 13px;
       border-radius: 8px;
       border: none;
-      background: linear-gradient(135deg, #06b6d4, #4f46e5);
       color: #fff;
       font-size: 12px;
       font-weight: 700;
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
     }
     .btn-steer {
       height: 28px;
@@ -1061,6 +1243,32 @@
       .room-item, .btn, .steps-chev { transition: none; }
     }
     @keyframes spin { to { transform: rotate(360deg); } }
+    @media (max-width: 560px) {
+      .stream, .composer-wrap { padding: 12px; }
+      .topbar { padding: 8px 12px; }
+      .topbar-actions { gap: 3px; width: 100%; justify-content: space-between; }
+      .topbar-actions .btn-sm { padding: 0 5px; gap: 3px; }
+      .topbar-actions .status-pill { padding: 0 6px; }
+      .msg, .msg.aud-internal, .approval-card { padding: 11px 12px; }
+      .msg-head { gap: 5px; }
+      .msg-body { font-size: 13.5px; }
+      .composer-bar { gap: 6px; }
+      .composer-bar > div:last-child { margin-left: auto; }
+      .composer-bar:has(.btn-steer:not(.hidden)) .route-pills {
+        order: -1;
+        width: 100%;
+        justify-content: space-between;
+      }
+      .route-pills { gap: 1px; }
+      .route-pill { padding: 0 5px; }
+      .relay .sys-pill { padding: 4px 8px; gap: 5px; }
+      .relay-beam::before, .relay-beam::after { width: 6px; }
+    }
+    @media (max-width: 395px) {
+      .topbar-actions { justify-content: flex-start; }
+      .topbar-actions:has(#btn-stop:not(.hidden)) { display: grid; grid-template-columns: repeat(3, auto); justify-content: space-between; }
+      .route-pills { order: -1; width: 100%; justify-content: space-between; flex-wrap: wrap; }
+    }
     @keyframes pulse { 0%, 100% { opacity: 1; } 50% { opacity: 0.35; } }
     @keyframes blink { 0%, 100% { opacity: 0.8; } 50% { opacity: 0; } }
 
@@ -1068,10 +1276,10 @@
 .pending-images,.msg-attachments { display:flex; flex-wrap:wrap; gap:8px; margin:8px 0; }
 .pending-images:empty,.msg-attachments:empty { display:none; }
 .pending-image { position:relative; display:inline-flex; }
-.pending-image button,.msg-attachments button { padding:0; border:1px solid #64748b; border-radius:8px; background:transparent; cursor:pointer; overflow:hidden; }
+.pending-image button,.msg-attachments button { padding:0; border:1px solid #8797b1; border-radius:8px; background:transparent; cursor:pointer; overflow:hidden; }
 .pending-image img,.msg-attachments img { display:block; width:92px; height:76px; object-fit:cover; }
 .pending-image .remove-image { position:absolute; top:-5px; right:-5px; width:22px; height:22px; border-radius:50%; background:#1e293b; color:white; }
-.composer-box.drag-over { outline:2px solid #22d3ee; outline-offset:-2px; background:rgba(34,211,238,.14); }
+.composer-box.drag-over { outline:2px solid #38e2f8; outline-offset:-2px; background:rgba(34,211,238,.14); }
 .image-lightbox { position:fixed; inset:0; z-index:10000; background:rgba(0,0,0,.88); display:flex; align-items:center; justify-content:center; }
 .image-lightbox[hidden] { display:none; }
 .image-lightbox img { max-width:94vw; max-height:90vh; object-fit:contain; }
@@ -1088,21 +1296,42 @@
   </style>
 </head>
 <body>
+  <svg width="0" height="0" style="position:absolute" aria-hidden="true" fill="none">
+    <defs>
+      <symbol id="ui-photo" viewBox="0 0 24 24"><path d="M5 3h14a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2Z M3 17l6-6 5 5 3-3 4 4 M17 8a1.5 1.5 0 1 1-3 0 1.5 1.5 0 1 1 3 0Z"/></symbol>
+      <symbol id="ui-settings" viewBox="0 0 24 24"><path d="M10 2h4l.7 2.6 2.1 1.2 2.6-.7 2 3.5-1.9 1.9v3l1.9 1.9-2 3.5-2.6-.7-2.1 1.2L14 22h-4l-.7-2.6-2.1-1.2-2.6.7-2-3.5 1.9-1.9v-3L2.6 8.6l2-3.5 2.6.7 2.1-1.2Z M15.5 12a3.5 3.5 0 1 1-7 0 3.5 3.5 0 1 1 7 0Z"/></symbol>
+      <symbol id="ui-edit" viewBox="0 0 24 24"><path d="M4 16 17 3a1.4 1.4 0 0 1 2 0l2 2a1.4 1.4 0 0 1 0 2L8 20l-6 2Z M14 6l4 4"/></symbol>
+      <symbol id="ui-refresh" viewBox="0 0 24 24"><path d="M3 10a9 9 0 0 1 15-5l3 3m0-5v5h-5 M21 14a9 9 0 0 1-15 5l-3-3m0 5v-5h5"/></symbol>
+      <symbol id="ui-restart" viewBox="0 0 24 24"><path d="M12 2v10 M6.5 5a9 9 0 1 0 11 0"/></symbol>
+      <symbol id="ui-stop" viewBox="0 0 24 24"><path d="M7 5h10q2 0 2 2v10q0 2-2 2H7q-2 0-2-2V7q0-2 2-2Z"/></symbol>
+      <symbol id="ui-spark" viewBox="0 0 24 24"><path d="M10 3C9 10 9 11 2 12c7 1 7 2 8 9 1-7 1-8 8-9-7-1-7-2-8-9Z M19 2v6m-3-3h6"/></symbol>
+      <symbol id="ui-bolt" viewBox="0 0 24 24"><path d="M14 2 4 14h7l-1 8 10-12h-7Z"/></symbol>
+      <symbol id="ui-person" viewBox="0 0 24 24"><path d="M16 8a4 4 0 1 1-8 0 4 4 0 0 1 8 0Z M4 21v-2a6 6 0 0 1 6-6h4a6 6 0 0 1 6 6v2"/></symbol>
+      <symbol id="ui-transfer" viewBox="0 0 24 24"><path d="M3 7h17l-4-4 M21 17H4l4 4"/></symbol>
+      <symbol id="ui-report" viewBox="0 0 24 24"><path d="M4 3h16v14H8l-4 4Z M8 8h8 M8 12h5"/></symbol>
+      <symbol id="ui-shield" viewBox="0 0 24 24"><path d="M12 2 4 5v6q0 7 8 11 8-4 8-11V5Z M12 7v5m0 3h.01"/></symbol>
+      <symbol id="ui-send" viewBox="0 0 24 24"><path d="M3 11 21 3l-8 18-2-8Z M11 13 21 3"/></symbol>
+      <symbol id="ui-plus" viewBox="0 0 24 24"><path d="M12 4v16M4 12h16"/></symbol>
+      <symbol id="ui-chevron" viewBox="0 0 24 24"><path d="M9 5l7 7-7 7"/></symbol>
+    </defs>
+  </svg>
   <div class="shell" id="shell">
     <!-- ==================== WIDE LEFT WORKSPACE SIDEBAR (>= 860px) ==================== -->
     <aside class="wide-sidebar" id="wide-sidebar" aria-label="Kilonova 工作区控制栏">
       <div class="sb-brand">
-        <button class="btn btn-sm" type="button" data-open-settings>⚙ 设置</button><div class="sb-brand-left">
+        <div class="sb-brand-left">
           <div class="brand-icon">
-            <svg width="16" height="16" viewBox="0 0 44 44" fill="none" aria-hidden="true">
-              <circle cx="14" cy="23" r="6" fill="#22D3EE" />
-              <circle cx="30" cy="21" r="6" fill="#818CF8" />
-              <path d="M22 14 L23.5 20.5 L30 22 L23.5 23.5 L22 30 L20.5 23.5 L14 22 L20.5 20.5 Z" fill="#FDE68A" />
+            <svg width="28" height="28" viewBox="0 0 32 32" fill="none" aria-hidden="true">
+              <ellipse cx="16" cy="16" rx="14" ry="7" transform="rotate(-29 16 16)" stroke="currentColor" opacity=".48"/>
+              <circle cx="8" cy="20" r="3.8" fill="var(--agy)"/>
+              <circle cx="24" cy="12" r="3.8" fill="var(--codex)"/>
+              <path d="M16 7Q16.8 15.2 23 16Q16.8 16.8 16 25Q15.2 16.8 9 16Q15.2 15.2 16 7Z" fill="var(--gold)"/>
             </svg>
           </div>
           <span class="brand-title">Kilonova</span>
         </div>
-        <button type="button" class="btn btn-primary btn-sm" data-open-create="1">+ 新建房间</button>
+        <button class="btn btn-ghost brand-settings" type="button" data-open-settings title="设置" aria-label="设置"><svg class="ui-icon" aria-hidden="true"><use href="#ui-settings"/></svg></button>
+        <button type="button" class="btn btn-primary btn-sm" data-open-create="1" title="新建房间"><svg class="ui-icon" aria-hidden="true"><use href="#ui-plus"/></svg> 新建</button>
       </div>
 
       <!-- Rooms List (always visible!) -->
@@ -1129,7 +1358,7 @@
             <span class="ctrl-name">权限</span>
             <div class="seg" data-seg="permissionMode">
               <button type="button" data-val="sandbox-approve">沙箱审批</button>
-              <button type="button" data-val="full-auto" class="warn-opt">⚡ 全放开</button>
+              <button type="button" data-val="full-auto" class="warn-opt"><svg class="ui-icon" aria-hidden="true"><use href="#ui-bolt"/></svg> 全放开</button>
             </div>
           </div>
           <div class="ctrl-row">
@@ -1170,7 +1399,7 @@
             <span>模型</span><select class="compact-select" data-model-select="agyModel" aria-label="Antigravity 模型"></select>
               <span>思考</span><select class="compact-select" data-effort-select="agyEffort" aria-label="Antigravity 思考程度"></select>
             </div>
-            <div style="font-size:10.5px;color:var(--text-muted);font-family:var(--mono)" id="sb-bind-agy">桌面绑定：未绑定</div>
+            <div style="font-size:10.5px;color:var(--text-muted);font-family:var(--font-mono)" id="sb-bind-agy">桌面绑定：未绑定</div>
             <div style="font-size:10.5px;color:var(--text-muted);line-height:1.4" id="sb-sync-agy"></div>
             <div class="hidden" data-model-hint="agy" style="font-size:10.8px;color:var(--warn);line-height:1.4"></div>
           </div>
@@ -1185,7 +1414,7 @@
             <span>模型</span><select class="compact-select" data-model-select="codexModel" aria-label="Codex 模型"></select>
               <span>思考</span><select class="compact-select" data-effort-select="codexEffort" aria-label="Codex 思考程度"></select>
             </div>
-            <div style="font-size:10.5px;color:var(--text-muted);font-family:var(--mono)" id="sb-bind-codex">桌面绑定：未绑定</div>
+            <div style="font-size:10.5px;color:var(--text-muted);font-family:var(--font-mono)" id="sb-bind-codex">桌面绑定：未绑定</div>
             <div style="font-size:10.5px;color:var(--text-secondary);line-height:1.4" id="sb-sync-codex"></div>
             <div class="hidden" data-model-hint="codex" style="font-size:10.8px;color:var(--warn);line-height:1.4"></div>
           </div>
@@ -1212,11 +1441,12 @@
             <!-- Narrow Side Pane Room Picker -->
             <div class="narrow-only" style="align-items:center;gap:6px;flex:1;min-width:0">
               <div class="brand-icon" style="width:24px;height:24px">
-                <svg width="15" height="15" viewBox="0 0 44 44" fill="none" aria-hidden="true">
-                  <circle cx="14" cy="23" r="6" fill="#22D3EE" />
-                  <circle cx="30" cy="21" r="6" fill="#818CF8" />
-                  <path d="M22 14 L23.5 20.5 L30 22 L23.5 23.5 L22 30 L20.5 23.5 L14 22 L20.5 20.5 Z" fill="#FDE68A" />
-                </svg>
+                <svg width="28" height="28" viewBox="0 0 32 32" fill="none" aria-hidden="true">
+              <ellipse cx="16" cy="16" rx="14" ry="7" transform="rotate(-29 16 16)" stroke="currentColor" opacity=".48"/>
+              <circle cx="8" cy="20" r="3.8" fill="var(--agy)"/>
+              <circle cx="24" cy="12" r="3.8" fill="var(--codex)"/>
+              <path d="M16 7Q16.8 15.2 23 16Q16.8 16.8 16 25Q15.2 16.8 9 16Q15.2 15.2 16 7Z" fill="var(--gold)"/>
+            </svg>
               </div>
               <select class="room-select" id="room-select" aria-label="切换协作房间"></select>
               <span id="room-activity" role="img" hidden></span>
@@ -1227,7 +1457,7 @@
             <div class="wide-only wide-room-meta">
               <div style="display:flex;align-items:center;gap:6px;min-width:0">
                 <div class="wide-room-title" id="wide-room-title">Kilonova</div>
-                <button type="button" class="btn btn-ghost btn-sm" id="btn-rename-room" title="重命名房间（同步至 Antigravity 与 Codex 对话名）" style="height:22px;padding:0 5px;font-size:11px">✎</button>
+                <button type="button" class="btn btn-ghost btn-sm" id="btn-rename-room" title="重命名房间（同步至 Antigravity 与 Codex 对话名）" style="height:22px;padding:0 5px;font-size:11px" aria-label="重命名房间"><svg class="ui-icon" aria-hidden="true"><use href="#ui-edit"/></svg></button>
               </div>
               <div class="wide-room-sub" id="wide-room-path"></div>
             </div>
@@ -1238,22 +1468,22 @@
               <span class="dot"></span>
               <span id="status-text">空闲</span>
             </span>
-            <button type="button" class="btn btn-danger btn-sm hidden" id="btn-stop">停止</button>
+            <button type="button" class="btn btn-danger btn-sm hidden" id="btn-stop"><svg class="ui-icon" aria-hidden="true"><use href="#ui-stop"/></svg> <span>停止</span></button>
             <button type="button" class="btn btn-ghost btn-sm" id="btn-toggle-fold-all" title="一键展开或折叠所有长消息">全部展开</button>
-            <button type="button" class="btn btn-ghost btn-sm" id="btn-open-film" title="打开双星协同动画">✧ 双星</button>
-            <button type="button" class="btn btn-ghost btn-sm" id="btn-restart" title="重载 Kilonova 运行时、重新检测 agy/codex 登录态与真实模型列表">⟳ 重启</button>
-            <button type="button" class="btn btn-ghost btn-sm" id="btn-refresh" title="立即刷新对话状态">↻ 刷新</button>
+            <button type="button" class="btn btn-ghost btn-sm" id="btn-open-film" title="打开双星协同动画"><svg class="ui-icon" aria-hidden="true"><use href="#ui-spark"/></svg> 双星</button>
+            <button type="button" class="btn btn-ghost btn-sm" id="btn-restart" title="重载 Kilonova 运行时、重新检测 agy/codex 登录态与真实模型列表"><svg class="ui-icon" aria-hidden="true"><use href="#ui-restart"/></svg> <span>重启</span></button>
+            <button type="button" class="btn btn-ghost btn-sm" id="btn-refresh" title="立即刷新对话状态"><svg class="ui-icon" aria-hidden="true"><use href="#ui-refresh"/></svg> 刷新</button>
           </div>
         </div>
 
         <!-- Narrow Side Pane Quick Controls Strip (always visible on < 860px!) -->
-        <div class="quick-strip narrow-only" id="narrow-quick-strip"><button class="q-pill" type="button" data-open-settings>⚙ 设置</button>
+        <div class="quick-strip narrow-only" id="narrow-quick-strip"><button class="q-pill" type="button" data-open-settings><svg class="ui-icon" aria-hidden="true"><use href="#ui-settings"/></svg> 设置</button>
           <button type="button" class="q-pill" id="q-role">规划+实现</button>
           <button type="button" class="q-pill" id="q-perm">沙箱审批</button>
           <button type="button" class="q-pill" id="q-lang" title="切换 Antigravity 与 Codex 对话语言">中文</button>
           <button type="button" class="q-pill" id="q-mirror" title="是否将 Antigravity / Codex 桌面单聊自动同步到此房间">单聊同步: 开</button>
-          <button type="button" class="q-pill" id="q-models">⚙ 模型与思考</button>
-          <button type="button" class="q-pill" id="q-rename" title="重命名房间（同步至 AGY & Codex）">✎ 改名</button>
+          <button type="button" class="q-pill" id="q-models"><svg class="ui-icon" aria-hidden="true"><use href="#ui-settings"/></svg> <span>模型与思考</span></button>
+          <button type="button" class="q-pill" id="q-rename" title="重命名房间（同步至 AGY & Codex）"><svg class="ui-icon" aria-hidden="true"><use href="#ui-edit"/></svg> 改名</button>
         </div>
       </header>
 
@@ -1346,17 +1576,17 @@
             rows="1"
             placeholder="输入目标或消息，支持 Ctrl+V 粘贴图片（Enter 发送，Shift+Enter 换行）…"
           ></textarea>
-          <div class="composer-bar"><button type="button" class="btn btn-sm" id="btn-add-image">🖼 图片</button>
+          <div class="composer-bar"><button type="button" class="btn btn-sm" id="btn-add-image"><svg class="ui-icon" aria-hidden="true"><use href="#ui-photo"/></svg> 图片</button>
             <div class="route-pills" id="route-pills">
-              <button type="button" class="route-pill active" data-target="auto">✦ 自动协同</button>
+              <button type="button" class="route-pill active" data-target="auto"><svg class="ui-icon" aria-hidden="true"><use href="#ui-spark"/></svg> 自动协同</button>
               <button type="button" class="route-pill" data-target="codex">@Codex</button>
               <button type="button" class="route-pill" data-target="agy">@AGY</button>
               <button type="button" class="route-pill" data-target="all">@双方</button>
             </div>
             <div style="display:flex;align-items:center;gap:6px">
-              <button type="button" class="btn-send" id="btn-send">发送</button>
-              <button type="button" class="btn-steer hidden" id="btn-steer">打断纠偏</button>
-              <button type="button" class="btn btn-sm hidden" id="btn-queue">排队</button>
+              <button type="button" class="btn-send" id="btn-send">发送 <svg class="ui-icon" aria-hidden="true"><use href="#ui-send"/></svg></button>
+              <button type="button" class="btn-steer hidden" id="btn-steer"><svg class="ui-icon" aria-hidden="true"><use href="#ui-bolt"/></svg> <span>打断纠偏</span></button>
+              <button type="button" class="btn btn-sm hidden" id="btn-queue"><span>排队</span></button>
             </div>
           </div>
         </div>
@@ -1383,7 +1613,7 @@
   <script src="/film-ui.js" data-kilonova-film="js"></script>
 
   <dialog id="settings-dialog" aria-labelledby="settings-title">
-    <div style="display:flex;justify-content:space-between"><strong id="settings-title">⚙ 设置</strong><button class="btn btn-sm" type="button" id="settings-close">关闭</button></div>
+    <div style="display:flex;justify-content:space-between"><strong id="settings-title"><svg class="ui-icon" aria-hidden="true"><use href="#ui-settings"/></svg> 设置</strong><button class="btn btn-sm" type="button" id="settings-close">关闭</button></div>
     <nav class="provider-actions"><button class="btn btn-sm" data-settings-tab="api">API 来源与账号</button><button class="btn btn-sm" data-settings-tab="room">房间与协作</button></nav>
     <section id="settings-api">
       <p style="font-size:12px;line-height:1.6">切换仅影响 Kilonova 面板/协同/委派子进程，不会改动全局 AGY / Codex 账号登录；桌面端主对话仍走原生登录态。</p>
@@ -1474,6 +1704,7 @@
         roomEpoch: 0,
         roomLoad: '',
         drafts: new Map(),
+        collapsedProjects: new Set(),
         roomViews: new Map(),
         roomHistoryCache: new Map(),
         seenLatestMessageId: new Map(),
@@ -1720,12 +1951,6 @@
         })[act] || '';
       }
 
-      function shortPath(p) {
-        if (!p) return '';
-        const parts = String(p).replace(/\\/g, '/').split('/').filter(Boolean);
-        return parts.length <= 2 ? p : `…/${parts.slice(-2).join('/')}`;
-      }
-
       function fmtTime(iso) {
         if (!iso) return '';
         const d = new Date(iso);
@@ -1968,6 +2193,59 @@
         }
       }
 
+      function projectKey(path) {
+        const raw = (path || '').trim();
+        if (!raw) return '__unbound__';
+        const clean = raw.replace(/\\/g, '/').replace(/\/+$/, '') || '/';
+        const key = /^[a-z]:$/i.test(clean) ? clean + '/' : clean;
+        return raw.includes('\\') || /^(?:[a-z]:\/|\/\/)/i.test(key) ? key.toLowerCase() : key;
+      }
+
+      function groupRooms(rooms) {
+        // Map insertion order preserves both project recency and room order.
+        const groups = new Map();
+        const counts = new Map();
+        for (const room of rooms) {
+          const path = (room.projectPath || '').trim();
+          const key = projectKey(path);
+          if (!groups.has(key)) {
+            const parts = path.split(/[\\/]+/).filter(Boolean);
+            const name = !path ? '未绑定路径' : key === '/' || /^[a-z]:\/$/.test(key) ? key : parts.at(-1);
+            groups.set(key, { key, path, name, parts, rooms: [] });
+            const label = name.toLowerCase();
+            counts.set(label, (counts.get(label) || 0) + 1);
+          }
+          groups.get(key).rooms.push(room);
+        }
+        const labels = new Map();
+        for (const group of groups.values()) {
+          if (counts.get(group.name.toLowerCase()) > 1 && group.parts.length > 1) {
+            group.name = group.parts.slice(-2).join('/');
+          }
+          const label = group.name.toLowerCase();
+          const previous = labels.get(label);
+          if (previous) {
+            previous.name = previous.path || previous.name;
+            group.name = group.path || group.name;
+          }
+          labels.set(label, group);
+        }
+        return [...groups.values()];
+      }
+
+      function projectSummary(rooms, signals) {
+        let approvals = 0;
+        let running = false;
+        let unread = false;
+        for (const room of rooms) {
+          const status = signals.get(room.id);
+          approvals += status.approvals;
+          running ||= status.running;
+          unread ||= status.unread;
+        }
+        return { approvals, running, unread };
+      }
+
       function mergePayload(data) {
         if (Array.isArray(data?.providers)) { state.providers = data.providers; renderProviderSettings(); }
         if (!data || typeof data !== 'object' || ['pick_folder', 'get_attachment', 'load_messages', 'export_desktop_sync'].includes(data.action)) return;
@@ -1988,6 +2266,7 @@
         }
 
         if (prevRoomId !== state.roomId) {
+          if (state.room) state.collapsedProjects.delete(projectKey(state.room.projectPath));
           if (prevRoomId && dom.stream && state.renderedRoomId === prevRoomId && !state.roomLoad) {
             state.roomViews.set(prevRoomId, readView(dom.stream));
           }
@@ -2313,12 +2592,40 @@
         renderStream();
       }
 
+      function projectMarkup(group, signals, currentId, renderRoom) {
+        const { key, name, path, rooms } = group;
+        const closed = state.collapsedProjects.has(key);
+        const active = closed && rooms.some(room => room.id === currentId);
+        const { approvals, running, unread } = closed ? projectSummary(rooms, signals) : {};
+        return `
+          <section class="project-group" data-project-key="${esc(key)}">
+            <div class="project-header${active ? ' contains-active' : ''}">
+              <button type="button" class="project-toggle" aria-expanded="${!closed}" title="${esc(path || name)}">
+                <svg class="ui-icon project-arrow" viewBox="0 0 24 24" aria-hidden="true"><path d="m9 5 7 7-7 7"/></svg>
+                <svg class="ui-icon project-folder" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 19V5a1 1 0 0 1 1-1h5l3 3h8a1 1 0 0 1 1 1v11a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1Z M3 10h18"/></svg>
+                <span class="project-name">${esc(name)}</span>
+                <span class="project-count">${rooms.length}</span>
+                ${approvals ? `<span class="project-approval" title="待审批 ${approvals}" aria-label="待审批 ${approvals}">${approvals}</span>` : ''}
+                ${running ? '<span class="project-running" role="img" title="运行中" aria-label="运行中"></span>' : ''}
+                ${unread ? '<span class="project-unread" role="img" title="未读消息" aria-label="未读消息"></span>' : ''}
+              </button>
+              <button type="button" class="project-add" data-project-path="${esc(path)}" title="新建房间" aria-label="在 ${esc(name)} 新建房间">
+                <svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>
+              </button>
+            </div>
+            ${closed ? '' : `<div class="project-rooms">${rooms.map(renderRoom).join('')}</div>`}
+          </section>`;
+      }
+
       function roomSignals(room) {
         const flags = [];
         if (room.pendingApprovalsCount) flags.push(['approval', '待审批 ' + room.pendingApprovalsCount, room.pendingApprovalsCount]);
         if (room.busy) flags.push([room.activeAgents?.[0] === 'codex' ? 'running codex' : 'running', '运行中', '']);
         if (isUnread(room, state.roomId)) flags.push(['unread', '未读', '']);
-        return flags;
+        return {
+          flags, approvals: Number(room.pendingApprovalsCount) || 0,
+          running: !!room.busy, unread: isUnread(room, state.roomId),
+        };
       }
 
       function renderRoomsAndControls() {
@@ -2329,33 +2636,36 @@
         // 1. Wide Sidebar Room List + Narrow Room Dropdown
         dom.sbRoomCount.textContent = String(rooms.length);
         const signals = new Map(rooms.map(r => [r.id, roomSignals(r)]));
-        const roomsSig = JSON.stringify([state.roomId, rooms.map(r => [r.id, r.name, r.projectPath, signals.get(r.id)])]);
+        const roomsSig = JSON.stringify([state.roomId, [...state.collapsedProjects].sort(),
+          rooms.map(r => [r.id, r.name, r.projectPath, signals.get(r.id).flags])]);
         if (dom.sbRoomList.dataset.sig !== roomsSig) {
           dom.sbRoomList.dataset.sig = roomsSig;
-          dom.sbRoomList.innerHTML = rooms.length > 0
-            ? rooms.map((r) => `
-                <button type="button" class="room-item${r.id === state.roomId ? ' active' : ''}" data-select-room="${esc(r.id)}">
-                  <div class="room-item-main">
-                    <div class="room-item-name">${esc(r.name || r.id)}</div>
-                    <div class="room-item-path">${esc(shortPath(r.projectPath))}</div>
-                  </div>
-                  ${signals.get(r.id).map(([kind, label, count]) =>
-                    `<span role="img" class="room-signal ${kind}" title="${esc(label)}" aria-label="${esc(label)}">${esc(String(count))}</span>`
-                  ).join('')}
-                </button>
-              `).join('')
+          const groups = groupRooms(rooms);
+          const renderRoom = r => `
+            <button type="button" class="room-item${r.id === state.roomId ? ' active' : ''}" data-select-room="${esc(r.id)}" title="${esc(r.projectPath || '未绑定路径')}">
+              <span class="room-item-name">${esc(r.name || r.id)}</span>
+              ${signals.get(r.id).flags.map(([kind, label, count]) =>
+                `<span role="img" class="room-signal ${kind}" title="${esc(label)}" aria-label="${esc(label)}">${esc(String(count))}</span>`
+              ).join('')}
+            </button>`;
+          dom.sbRoomList.innerHTML = groups.length
+            ? groups.map(group => projectMarkup(group, signals, state.roomId, renderRoom)).join('')
             : '<div style="font-size:12px;color:var(--text-muted);padding:6px">尚未创建房间</div>';
 
-          const others = rooms.filter(r => r.id !== state.roomId && signals.get(r.id).length);
+          const others = rooms.filter(r => r.id !== state.roomId && signals.get(r.id).flags.length);
           const activity = document.getElementById('room-activity');
           activity.hidden = others.length === 0;
           activity.className = 'room-signal' + (others.some(r => r.pendingApprovalsCount) ? ' approval' : '');
           activity.textContent = others.some(r => r.pendingApprovalsCount) ? '!' : '';
-          activity.title = others.map(r => (r.name || r.id) + ' · ' + signals.get(r.id).map(s => s[1]).join(' / ')).join('\n');
+          activity.title = others.map(r => (r.name || r.id) + ' · ' + signals.get(r.id).flags.map(s => s[1]).join(' / ')).join('\n');
           activity.setAttribute('aria-label', '其他房间动态 ' + activity.title);
-          dom.roomSelect.innerHTML = rooms.length > 0
-            ? rooms.map((r) => `<option value="${esc(r.id)}"${r.id === state.roomId ? ' selected' : ''}>${signals.get(r.id).map(s => '[' + esc(s[1]) + '] ').join('')}${esc(r.name || r.id)}</option>`).join('')
-            : '<option value="">尚未建房</option>';
+          const option = r => {
+            const prefix = signals.get(r.id).flags.map(s => '[' + esc(s[1]) + '] ').join('');
+            return `<option value="${esc(r.id)}"${r.id === state.roomId ? ' selected' : ''}>${prefix}${esc(r.name || r.id)}</option>`;
+          };
+          dom.roomSelect.innerHTML = rooms.length > 1
+            ? groups.map(g => `<optgroup label="${esc(g.name)}">${g.rooms.map(option).join('')}</optgroup>`).join('')
+            : rooms.length ? option(rooms[0]) : '<option value="">尚未建房</option>';
         }
 
         // 2. Wide Room Header
@@ -2393,16 +2703,16 @@
           && (selTarget === 'agy' || selTarget === 'codex')
           && !targetBusy;
         dom.btnStop.classList.toggle('hidden', !busy);
-        dom.btnStop.textContent = activeAgents.length > 1 ? '⏹ 全部停止' : '⏹ 停止';
+        dom.btnStop.querySelector('span').textContent = activeAgents.length > 1 ? '全部停止' : '停止';
         dom.btnSend.classList.toggle('hidden', busy);
         dom.btnSteer.classList.toggle('hidden', !busy);
         dom.btnQueue.classList.toggle('hidden', !busy);
         if (busy) {
-          dom.btnSteer.textContent = targetBusy
-            ? `⚡ 打断 ${selTarget === 'agy' ? 'AGY' : 'Codex'}`
-            : '⚡ 打断纠偏';
-          dom.btnQueue.textContent = canRunParallelNow
-            ? `⚡ 并发给 ${selTarget === 'agy' ? 'AGY' : 'Codex'}`
+          dom.btnSteer.querySelector('span').textContent = targetBusy
+            ? `打断 ${selTarget === 'agy' ? 'AGY' : 'Codex'}`
+            : '打断纠偏';
+          dom.btnQueue.querySelector('span').textContent = canRunParallelNow
+            ? `并发给 ${selTarget === 'agy' ? 'AGY' : 'Codex'}`
             : '排队发送';
         }
         dom.btnToggleFoldAll.textContent = state.expandAll ? '全部折叠' : '全部展开';
@@ -2444,7 +2754,7 @@
           }
 
           dom.qRole.textContent = role === 'dual-write' ? '回合双写' : '规划+实现';
-          dom.qPerm.textContent = perm === 'full-auto' ? '⚡ 全放开' : '沙箱审批';
+          dom.qPerm.textContent = perm === 'full-auto' ? '全放开' : '沙箱审批';
           dom.qPerm.className = `q-pill${perm === 'full-auto' ? ' danger' : ''}`;
           dom.qLang.textContent = lang === 'en' ? 'EN' : '中文';
           dom.qMirror.textContent = mirror ? '单聊同步: 开' : '单聊同步: 关';
@@ -2522,7 +2832,7 @@
           const modelParts = [];
           if (room.codexModel) modelParts.push(room.codexModel);
           if (room.codexEffort) modelParts.push(room.codexEffort);
-          dom.qModels.textContent = modelParts.length ? `⚙ ${modelParts.join(' · ')}` : '⚙ 模型与思考';
+          dom.qModels.querySelector('span').textContent = modelParts.join(' · ') || '模型与思考';
         }
 
         // Active leases in sidebar
@@ -2549,12 +2859,27 @@
       function renderStream(force = false) {
         const items = getTimeline();
         const approvals = state.pendingApprovals || [];
+        let lastHumanId = null;
+        for (let i = items.length - 1; i >= 0; i -= 1) {
+          const cand = items[i];
+          if (
+            cand
+            && cand.sender === 'human'
+            && (!cand.kind || cand.kind === 'chat')
+            && !cand.meta?.mirrored
+            && ((cand.text || '').trim() || (cand.attachments || []).length > 0)
+          ) {
+            lastHumanId = cand.id;
+            break;
+          }
+        }
 
         const sig = JSON.stringify({
           r: state.roomId,
           load: state.roomLoad,
           history: [state.hasMoreMessages, state.historyCursor],
           n: items.length,
+          lhi: lastHumanId,
           attachments: items.map((m) => (m.attachments || []).map((a) => a.id)), loaded: state.attachmentCache.size, failed: state.attachmentFailed.size,
           ea: state.expandAll,
           ex: Array.from(state.expandedMsgs).sort(),
@@ -2610,10 +2935,10 @@
             const turn = meta.turn ?? m.relayTurn ?? 1;
             const maxT = meta.maxTurns ?? state.room?.maxRelayTurns ?? 6;
             html.push(`
-              <div data-message-id="${esc(m.id)}" class="sys-line">
+              <div data-message-id="${esc(m.id)}" class="sys-line relay from-${from}">
                 <span class="sys-pill">
                   <span class="c-${from}">${esc(agentName(from))}</span>
-                  <span>──▶</span>
+                  <span class="relay-beam" aria-hidden="true">✦</span>
                   <span class="c-${to}">${esc(agentName(to))}</span>
                   <span>· 第 ${esc(String(turn))}/${esc(String(maxT))} 轮接力</span>
                 </span>
@@ -2645,14 +2970,14 @@
           let audBadgeHtml = '';
           let routeHtml = '';
           if (aud.kind === 'user') {
-            audBadgeHtml = '<span class="aud-badge user">你的指令</span>';
+            audBadgeHtml = '<span class="aud-badge user"><svg class="ui-icon" aria-hidden="true"><use href="#ui-person"/></svg> 你的指令</span>';
             const tLabel = aud.peer === 'auto' ? '自动协同' : aud.peer === 'all' ? '双方' : agentName(aud.peer);
             routeHtml = `<span class="route-arrow">→ ${esc(tLabel)}</span>`;
           } else if (aud.kind === 'internal') {
-            audBadgeHtml = '<span class="aud-badge internal">🤝 内部协作</span>';
-            routeHtml = aud.peer ? `<span class="route-arrow">──▶ ${esc(agentName(aud.peer))}</span>` : '';
+            audBadgeHtml = '<span class="aud-badge internal"><svg class="ui-icon" aria-hidden="true"><use href="#ui-transfer"/></svg> 内部协作</span>';
+            routeHtml = aud.peer ? `<span class="route-arrow">→ ${esc(agentName(aud.peer))}</span>` : '';
           } else {
-            audBadgeHtml = '<span class="aud-badge report">📢 向你汇报</span>';
+            audBadgeHtml = '<span class="aud-badge report"><svg class="ui-icon" aria-hidden="true"><use href="#ui-report"/></svg> 向你汇报</span>';
           }
 
           const actBadge = meta.action ? actionLabel(meta.action) : '';
@@ -2683,7 +3008,7 @@
             stepsHtml = `
               <details class="steps-box" data-dkey="${esc(dKey)}"${isOpen}>
                 <summary>
-                  <span class="steps-chev">▶</span>
+                  <span class="steps-chev"><svg class="ui-icon" aria-hidden="true"><use href="#ui-chevron"/></svg></span>
                   ${(runningTool || (streaming && !m.text)) ? '<span class="spinner"></span>' : ''}
                   <span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(liveHint)}</span>
                 </summary>
@@ -2702,17 +3027,18 @@
             <article data-message-id="${esc(m.id)}" class="msg aud-${esc(aud.kind)} sender-${esc(sender)} kind-${esc(m.kind || 'chat')}">
               <div class="msg-head">
                 ${audBadgeHtml}
-                <span class="who">
+                ${aud.kind === 'user' ? '' : `<span class="who">
                   <span class="avatar">${avatar}</span>
                   <span>${esc(agentName(sender))}</span>
-                </span>
+                </span>`}
                 ${routeHtml}
                 ${actBadge ? `<span class="chip chip-action">${esc(actBadge)}</span>` : ''}
                 ${mirrorBadge}
                 ${streaming ? '<span style="display:inline-flex;align-items:center;gap:4px;font-size:11px;font-weight:600;color:var(--agy)"><span class="spinner"></span>实时中</span>' : ''}
                 ${m.aborted ? '<span class="chip chip-aborted">已中断</span>' : ''}
                 <span class="msg-head-right">
-                  ${streaming && (sender === 'agy' || sender === 'codex') ? `<button type="button" class="btn-fold-inline" style="color:var(--danger);border-color:rgba(244,63,94,.4)" data-stop-agent="${esc(sender)}" title="仅停止 ${esc(agentName(sender))}，不影响另一端">⏹ 停止</button>` : ''}
+                  ${m.id === lastHumanId ? `<button type="button" class="btn-fold-inline" data-resend-msg="${esc(m.id)}" title="按原内容与目标一键重发">重发</button><button type="button" class="btn-fold-inline" data-edit-msg="${esc(m.id)}" title="回填到输入框修改后重新发送">修改</button>` : ''}
+                  ${streaming && (sender === 'agy' || sender === 'codex') ? `<button type="button" class="btn-fold-inline" style="color:var(--danger);border-color:rgba(244,63,94,.4)" data-stop-agent="${esc(sender)}" title="仅停止 ${esc(agentName(sender))}，不影响另一端"><svg class="ui-icon" aria-hidden="true"><use href="#ui-stop"/></svg> 停止</button>` : ''}
                   ${longMsg && !streaming ? `<button type="button" class="btn-fold-inline" data-toggle-msg="${esc(m.id)}">${collapsed ? '展开' : '收起'}</button>` : ''}
                   <time class="msg-time">${esc(fmtTime(m.createdAt))}</time>
                 </span>
@@ -2736,7 +3062,7 @@
           html.push(`
             <div class="approval-card">
               <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;font-size:12.5px;font-weight:700;color:var(--warn)">
-                <span>⚠ ${esc(agentName(ap.agent))} 请求执行操作：${esc(ap.title || '需要审批')}</span>
+                <span><svg class="ui-icon" aria-hidden="true"><use href="#ui-shield"/></svg> ${esc(agentName(ap.agent))} 请求执行操作：${esc(ap.title || '需要审批')}</span>
                 <span style="font-family:var(--font-mono);font-size:11px;font-weight:400">${esc(fmtTime(ap.createdAt))}</span>
               </div>
               ${ap.command ? `<pre class="approval-code">${esc(ap.command)}</pre>` : ''}
@@ -2770,12 +3096,13 @@
       // ======================================================================
       // Events
       // ======================================================================
-      function toggleCreateDrawer(show) {
+      function toggleCreateDrawer(show, projectPath) {
         const next = show !== undefined ? show : dom.drawerCreate.classList.contains('hidden');
         dom.drawerCreate.classList.toggle('hidden', !next);
         if (next) {
           dom.drawerNarrowModels.classList.add('hidden');
-          if (!dom.createPath.value.trim() && state.projectPath) dom.createPath.value = state.projectPath;
+          if (projectPath !== undefined) dom.createPath.value = projectPath;
+          else if (!dom.createPath.value.trim() && state.projectPath) dom.createPath.value = state.projectPath;
           setTimeout(() => dom.createName.focus(), 20);
         }
       }
@@ -2858,8 +3185,9 @@
         if (dom.btnRestart.disabled) return;
         openFilmOverlay(3200);
         dom.btnRestart.disabled = true;
-        const origText = dom.btnRestart.textContent;
-        dom.btnRestart.textContent = '⟳ 重启中…';
+        const label = dom.btnRestart.querySelector('span');
+        const origText = label.textContent;
+        label.textContent = '重启中…';
         showToast('正在重载 Kilonova 并重新检测 agy / codex 模型列表…', 'info');
         try {
           const args = { action: 'restart' };
@@ -2871,7 +3199,7 @@
           showToast(`重启失败：${err.message}`, 'error', 5000);
         } finally {
           dom.btnRestart.disabled = false;
-          dom.btnRestart.textContent = origText;
+          label.textContent = origText;
         }
       });
 
@@ -2986,12 +3314,17 @@
       });
 
       // Composer
+      function setRouteTarget(nextTarget) {
+        if (!['auto', 'agy', 'codex', 'all'].includes(nextTarget)) return;
+        state.target = nextTarget;
+        dom.routePills.querySelectorAll('.route-pill').forEach((p) => p.classList.toggle('active', p.dataset.target === state.target));
+        renderRoomsAndControls();
+      }
+
       dom.routePills.addEventListener('click', (ev) => {
         const pill = ev.target.closest('[data-target]');
         if (!pill) return;
-        state.target = pill.dataset.target;
-        dom.routePills.querySelectorAll('.route-pill').forEach((p) => p.classList.toggle('active', p.dataset.target === state.target));
-        renderRoomsAndControls();
+        setRouteTarget(pill.dataset.target);
       });
 
       function autoGrow() {
@@ -3150,7 +3483,7 @@ function bindImageComposer() {
     container.classList.remove('drag-over');
     const files = transferImages(ev.dataTransfer);
     if (files.length) queueImageFiles(files);
-    else showToast('当前宿主环境限制了直接拖入该文件，请点击「🖼 图片」按钮选择或使用 Ctrl+V 粘贴截图', 'warn');
+    else showToast('当前宿主环境限制了直接拖入该文件，请点击「图片」按钮选择或使用 Ctrl+V 粘贴截图', 'warn');
   });
   const box = document.getElementById('image-lightbox');
   const close = () => { box.hidden = true; box.querySelector('img').removeAttribute('src'); };
@@ -3178,29 +3511,69 @@ function renderAttachmentGrid(message) {
 bindImageComposer();
 dom.stream.addEventListener('click', (ev) => { const button = ev.target.closest('[data-image-id]'); if (button) { const src = state.attachmentCache.get(button.dataset.imageId); if (src) openImage(src); } });
 
+      function resolveMessageTarget(message) {
+        const raw = message?.meta?.targetMode || message?.target;
+        return ['auto', 'agy', 'codex', 'all'].includes(raw) ? raw : state.target;
+      }
+
+      async function resolveMessageImages(message) {
+        const list = Array.isArray(message?.attachments) ? message.attachments : [];
+        if (!list.length) return [];
+        const roomId = message.roomId || state.roomId;
+        const resolved = [];
+        for (const att of list.slice(0, 6)) {
+          let dataUrl = state.attachmentCache.get(att.id);
+          if (!dataUrl && roomId) {
+            const data = await callTool(
+              'kilonova_room_control',
+              { action: 'get_attachment', roomId, attachmentId: att.id },
+              { merge: false },
+            );
+            if (!data?.dataUrl) throw new Error(`图片 ${att.name || att.id} 加载失败`);
+            dataUrl = data.dataUrl;
+            state.attachmentCache.set(att.id, dataUrl);
+          }
+          if (dataUrl) {
+            resolved.push({
+              name: att.name || att.fileName || 'image.png',
+              mimeType: att.mimeType || 'image/png',
+              dataUrl,
+            });
+          }
+        }
+        return resolved;
+      }
+
       async function sendGoal(mode) {
+        const override = arguments.length > 1 ? arguments[1] : null;
+        const fromComposer = !override;
         const epoch = state.roomEpoch;
-        await state.imageReadQueue;
-        if (epoch !== state.roomEpoch) return;
-        const goal = dom.composerInput.value.trim();
-        const images = state.pendingImages;
+        if (fromComposer) {
+          await state.imageReadQueue;
+          if (epoch !== state.roomEpoch) return false;
+        }
+        const goal = fromComposer ? dom.composerInput.value.trim() : String(override.goal || '').trim();
+        const images = fromComposer ? state.pendingImages : (Array.isArray(override.images) ? override.images : []);
+        const target = fromComposer ? state.target : (override.target || state.target);
         const roomId = state.roomId;
-        if ((!goal && !images.length) || state.submitting) return;
-        if (!state.connected) { showToast('面板尚未连接，请稍后重试', 'error'); return; }
+        if ((!goal && !images.length) || state.submitting) return false;
+        if (!state.connected) { showToast('面板尚未连接，请稍后重试', 'error'); return false; }
         if (!state.roomId && !state.projectPath) {
           toggleCreateDrawer(true);
           showToast('请先创建一个项目协作房间', 'warn', 3000);
-          return;
+          return false;
         }
         state.submitting = true;
-        state.pendingImages = []; renderPendingImages();
-        dom.composerInput.value = '';
-        autoGrow();
+        if (fromComposer) {
+          state.pendingImages = []; renderPendingImages();
+          dom.composerInput.value = '';
+          autoGrow();
+        }
         state.autoScroll = true;
         try {
-          const args = { goal, images, target: state.target, mode: mode || 'queue' };
-          if (args.mode === 'interrupt' && (state.target === 'agy' || state.target === 'codex') && getActiveAgents().includes(state.target)) {
-            args.interruptTarget = state.target;
+          const args = { goal, images, target, mode: mode || 'queue' };
+          if (args.mode === 'interrupt' && (target === 'agy' || target === 'codex') && getActiveAgents().includes(target)) {
+            args.interruptTarget = target;
           }
           if (state.roomId) args.roomId = state.roomId;
           else if (state.projectPath) args.projectPath = state.projectPath;
@@ -3209,12 +3582,63 @@ dom.stream.addEventListener('click', (ev) => { const button = ev.target.closest(
           saved.forEach((att, i) => { if (images[i]) state.attachmentCache.set(att.id, images[i].dataUrl); });
           if (state.roomId === roomId) { mergePayload(sent); renderStream(true); }
           schedulePoll();
+          return true;
         } catch (err) {
-          if (state.roomId === roomId) { dom.composerInput.value = [goal, dom.composerInput.value].filter(Boolean).join('\n'); state.pendingImages = [...images, ...state.pendingImages]; renderPendingImages(); }
-          autoGrow();
+          if (fromComposer && state.roomId === roomId) {
+            dom.composerInput.value = [goal, dom.composerInput.value].filter(Boolean).join('\n');
+            state.pendingImages = [...images, ...state.pendingImages];
+            renderPendingImages();
+            autoGrow();
+          }
           showToast(`发送失败：${err.message}`, 'error', 4500);
+          return false;
         } finally {
           state.submitting = false;
+        }
+      }
+
+      async function resendHumanMessage(messageId, btn) {
+        const m = getTimeline().find((x) => x.id === messageId);
+        if (!m || state.submitting) return;
+        const epoch = state.roomEpoch;
+        if (btn) btn.disabled = true;
+        try {
+          const images = await resolveMessageImages(m);
+          if (epoch !== state.roomEpoch) return;
+          const ok = await sendGoal('queue', {
+            goal: (m.text || '').trim(),
+            images,
+            target: resolveMessageTarget(m),
+          });
+          if (ok) showToast('已重新发送该指令', 'info', 2200);
+        } catch (err) {
+          showToast(`重发失败：${err.message}`, 'error', 4000);
+        } finally {
+          if (btn) btn.disabled = false;
+        }
+      }
+
+      async function editHumanMessage(messageId, btn) {
+        const m = getTimeline().find((x) => x.id === messageId);
+        if (!m) return;
+        const epoch = state.roomEpoch;
+        if (btn) btn.disabled = true;
+        try {
+          const images = await resolveMessageImages(m);
+          if (epoch !== state.roomEpoch) return;
+          setRouteTarget(resolveMessageTarget(m));
+          dom.composerInput.value = m.text || '';
+          state.pendingImages = images;
+          renderPendingImages();
+          autoGrow();
+          dom.composerInput.focus();
+          const end = dom.composerInput.value.length;
+          dom.composerInput.setSelectionRange(end, end);
+          showToast('已载入到输入框，修改后可直接发送', 'info', 2400);
+        } catch (err) {
+          showToast(`载入修改失败：${err.message}`, 'error', 4000);
+        } finally {
+          if (btn) btn.disabled = false;
         }
       }
 
@@ -3252,6 +3676,23 @@ dom.stream.addEventListener('click', (ev) => { const button = ev.target.closest(
         if (ev.target.closest('[data-retry-room]')) { syncRoom(); return; }
         if (ev.target.closest('[data-open-create]')) { toggleCreateDrawer(); return; }
 
+        const add = ev.target.closest('.project-add');
+        if (add) {
+          ev.stopPropagation();
+          toggleCreateDrawer(true, add.dataset.projectPath);
+          return;
+        }
+        const toggle = ev.target.closest('.project-toggle');
+        if (toggle) {
+          const group = toggle.closest('.project-group');
+          const key = group.dataset.projectKey;
+          if (!state.collapsedProjects.delete(key)) state.collapsedProjects.add(key);
+          const index = Array.from(dom.sbRoomList.children).indexOf(group);
+          renderRoomsAndControls();
+          dom.sbRoomList.children[index].querySelector('.project-toggle').focus({ preventScroll: true });
+          return;
+        }
+
         const roomBtn = ev.target.closest('[data-select-room]');
         if (roomBtn) {
           const id = roomBtn.dataset.selectRoom;
@@ -3265,6 +3706,18 @@ dom.stream.addEventListener('click', (ev) => { const button = ev.target.closest(
           const rawVal = segBtn.dataset.val;
           const val = key === 'mirrorDesktopChat' ? rawVal === 'true' : rawVal;
           updateRoomPatch({ [key]: val });
+          return;
+        }
+
+        const resendBtn = ev.target.closest('[data-resend-msg]');
+        if (resendBtn) {
+          await resendHumanMessage(resendBtn.dataset.resendMsg, resendBtn);
+          return;
+        }
+
+        const editBtn = ev.target.closest('[data-edit-msg]');
+        if (editBtn) {
+          await editHumanMessage(editBtn.dataset.editMsg, editBtn);
           return;
         }
 
