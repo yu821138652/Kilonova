@@ -28,7 +28,7 @@
     "src/",
     "public/",
     "plugins/",
-    "docs/",
+    "docs/animation.md",
     "kilonova.cmd",
     "kn.cmd",
     "LICENSE",
