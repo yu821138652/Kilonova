@@ -991,7 +991,7 @@ describe('Kilonova Installer (src/installer.js)', () => {
   let codexHome;
 
   const ORIGINAL_CODEX_TOML = [
-    'model = "gpt-5"',
+    'model = "gpt-6.3-astra"',
     '',
     '[mcp_servers.node_repl]',
     'command = "node_repl"',
