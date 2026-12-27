@@ -254,6 +254,86 @@
     }
 
     /* Sidebar Sections */
+    .diff-drawer-mcp {
+      max-height: 58vh;
+      overflow-y: auto;
+      background: var(--bg-surface);
+      border-bottom: 1px solid var(--border);
+      padding: 12px 14px;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+    .diff-batch-bar {
+      padding: 10px 12px;
+      border-radius: 10px;
+      background: linear-gradient(135deg, var(--agy-bg), var(--codex-bg));
+      border: 1px solid var(--agy-border);
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+    .diff-batch-chips { display: flex; flex-wrap: wrap; gap: 6px; }
+    .diff-batch-chip {
+      display: inline-flex; align-items: center; gap: 5px;
+      padding: 3px 8px; border-radius: 999px; font-size: 11px; font-family: var(--font-mono);
+      background: var(--bg-elevated); border: 1px solid var(--border);
+    }
+    .diff-batch-chip button { border: 0; background: none; color: var(--danger); padding: 0 2px; font-size: 13px; line-height: 1; }
+    .diff-file-box {
+      border: 1px solid var(--border-soft);
+      border-radius: 9px;
+      overflow: hidden;
+      background: var(--code-bg);
+    }
+    .diff-file-box > summary {
+      padding: 7px 11px;
+      background: var(--bg-elevated);
+      cursor: pointer;
+      display: flex; align-items: center; gap: 8px;
+      font-family: var(--font-mono); font-size: 12px; font-weight: 600;
+      user-select: none;
+    }
+    .diff-hunk-head {
+      padding: 3px 10px;
+      font-family: var(--font-mono); font-size: 11px;
+      color: var(--codex); background: rgba(129, 140, 248, 0.08);
+      border-top: 1px solid var(--border-soft); border-bottom: 1px solid var(--border-soft);
+    }
+    .diff-row {
+      display: grid;
+      grid-template-columns: 38px 38px 24px minmax(0, 1fr);
+      align-items: start;
+      font-family: var(--font-mono);
+      font-size: 11.8px;
+      line-height: 1.5;
+      cursor: pointer;
+    }
+    .diff-row:hover { filter: brightness(1.14); }
+    .diff-row.add { background: rgba(16, 185, 129, 0.13); color: var(--text-primary); }
+    .diff-row.del { background: rgba(244, 63, 94, 0.14); color: var(--text-primary); }
+    .diff-row.selected-range { outline: 1px solid var(--agy); background: rgba(56, 226, 248, 0.18); }
+    .diff-ln {
+      text-align: right; padding: 1px 5px; color: var(--text-muted); font-size: 10.5px; user-select: none;
+    }
+    .diff-add-btn {
+      width: 20px; height: 18px; margin: 1px auto; border-radius: 4px;
+      border: 1px solid transparent; background: transparent; color: var(--agy);
+      font-weight: 700; font-size: 12px; line-height: 1; padding: 0; opacity: 0.35;
+    }
+    .diff-row:hover .diff-add-btn, .diff-add-btn:focus { opacity: 1; background: var(--agy-bg); border-color: var(--agy-border); }
+    .diff-code { white-space: pre-wrap; word-break: break-all; padding: 1px 8px 1px 4px; }
+    .diff-inline-editor, .diff-saved-note {
+      margin: 4px 10px 6px 64px;
+      padding: 8px 10px;
+      border-radius: 8px;
+      background: var(--bg-surface);
+      border: 1px solid var(--agy-border);
+      font-family: var(--font-sans);
+      font-size: 12px;
+      display: flex; flex-direction: column; gap: 6px;
+    }
+    .diff-saved-note { border-color: rgba(255, 208, 120, 0.42); background: rgba(255, 208, 120, 0.07); }
     .sb-brand {
       display: flex;
       align-items: center;
@@ -1469,6 +1549,7 @@
               <span id="status-text">空闲</span>
             </span>
             <button type="button" class="btn btn-danger btn-sm hidden" id="btn-stop"><svg class="ui-icon" aria-hidden="true"><use href="#ui-stop"/></svg> <span>停止</span></button>
+            <button type="button" class="btn btn-ghost btn-sm" id="btn-open-diff" title="查看工作区代码 Diff 并逐行添加批注打回修改">± 改动 <span id="mcp-diff-badge" class="chip hidden">0</span></button>
             <button type="button" class="btn btn-ghost btn-sm" id="btn-toggle-fold-all" title="一键展开或折叠所有长消息">全部展开</button>
             <button type="button" class="btn btn-ghost btn-sm" id="btn-open-film" title="打开双星协同动画"><svg class="ui-icon" aria-hidden="true"><use href="#ui-spark"/></svg> 双星</button>
             <button type="button" class="btn btn-ghost btn-sm" id="btn-restart" title="重载 Kilonova 运行时、重新检测 agy/codex 登录态与真实模型列表"><svg class="ui-icon" aria-hidden="true"><use href="#ui-restart"/></svg> <span>重启</span></button>
@@ -1478,6 +1559,7 @@
 
         <!-- Narrow Side Pane Quick Controls Strip (always visible on < 860px!) -->
         <div class="quick-strip narrow-only" id="narrow-quick-strip"><button class="q-pill" type="button" data-open-settings><svg class="ui-icon" aria-hidden="true"><use href="#ui-settings"/></svg> 设置</button>
+          <button type="button" class="q-pill" id="q-diff" title="查看文件改动并逐行写批注打回">± 改动</button>
           <button type="button" class="q-pill" id="q-role">规划+实现</button>
           <button type="button" class="q-pill" id="q-perm">沙箱审批</button>
           <button type="button" class="q-pill" id="q-lang" title="切换 Antigravity 与 Codex 对话语言">中文</button>
@@ -1486,6 +1568,41 @@
           <button type="button" class="q-pill" id="q-rename" title="重命名房间（同步至 AGY & Codex）"><svg class="ui-icon" aria-hidden="true"><use href="#ui-edit"/></svg> 改名</button>
         </div>
       </header>
+
+      <!-- Collapsible Inline Diff Review & Line Annotation Drawer -->
+      <section class="diff-drawer-mcp hidden" id="drawer-diff" aria-label="文件改动与逐行批注">
+        <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap">
+          <div style="display:flex;align-items:center;gap:8px;min-width:0">
+            <strong style="font-size:12.5px">文件改动与逐行批注</strong>
+            <span class="chip" id="mcp-diff-branch">—</span>
+            <span style="font-size:11.5px;color:var(--text-muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap" id="mcp-diff-summary">点击任意代码行（Shift+点击选多行，或点「选终点行」）添加批注并一键打回</span>
+          </div>
+          <div style="display:flex;align-items:center;gap:6px">
+            <button type="button" class="btn btn-sm" id="btn-mcp-diff-refresh">↻ 刷新改动</button>
+            <button type="button" class="btn btn-ghost btn-sm" id="btn-mcp-diff-close">收起</button>
+          </div>
+        </div>
+        <div class="diff-batch-bar hidden" id="mcp-diff-batch-bar">
+          <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;font-size:12px">
+            <strong id="mcp-diff-batch-title">待发送批注 (0)</strong>
+            <button type="button" class="btn btn-ghost btn-sm" id="btn-mcp-diff-clear" style="color:var(--danger)">清空批注</button>
+          </div>
+          <div class="diff-batch-chips" id="mcp-diff-batch-chips"></div>
+          <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center">
+            <input type="text" class="field-input" id="mcp-diff-note" placeholder="补充整体修改要求（可选，如：改完顺便补单测）…" style="flex:1;min-width:160px" />
+            <select class="compact-select" id="mcp-diff-target" style="width:auto;min-width:110px" aria-label="打回目标">
+              <option value="codex">打回 @Codex</option>
+              <option value="agy">打回 @AGY</option>
+              <option value="auto">✦ 自动协同</option>
+              <option value="all">@双方 会审</option>
+            </select>
+            <button type="button" class="btn btn-primary btn-sm" id="btn-mcp-diff-send">发送批注修改</button>
+            <button type="button" class="btn btn-sm hidden" id="btn-mcp-diff-steer" style="border-color:var(--warn);color:var(--warn)">⚡ 打断并按批注改</button>
+          </div>
+        </div>
+        <div id="mcp-diff-range-hint" class="hidden" style="font-size:11.5px;color:var(--agy);padding:4px 8px;border-radius:6px;background:var(--agy-bg)">正在选择区间终点：请点击同一文件中的结束代码行（或点此取消）</div>
+        <div id="mcp-diff-files" style="display:flex;flex-direction:column;gap:8px"></div>
+      </section>
 
       <!-- Collapsible Inline Rename Room Bar -->
       <form class="drawer hidden" id="drawer-rename" novalidate>
@@ -1611,13 +1728,19 @@
   </div>
   <script src="/film-engine.js" data-kilonova-film="js"></script>
   <script src="/film-ui.js" data-kilonova-film="js"></script>
+  <script data-kilonova-diff="js"></script>
 
   <dialog id="settings-dialog" aria-labelledby="settings-title">
     <div style="display:flex;justify-content:space-between"><strong id="settings-title"><svg class="ui-icon" aria-hidden="true"><use href="#ui-settings"/></svg> 设置</strong><button class="btn btn-sm" type="button" id="settings-close">关闭</button></div>
     <nav class="provider-actions"><button class="btn btn-sm" data-settings-tab="api">API 来源与账号</button><button class="btn btn-sm" data-settings-tab="room">房间与协作</button></nav>
     <section id="settings-api">
       <p style="font-size:12px;line-height:1.6">切换仅影响 Kilonova 面板/协同/委派子进程，不会改动全局 AGY / Codex 账号登录；桌面端主对话仍走原生登录态。</p>
-      <div class="settings-grid"><label>Antigravity 来源<select data-provider-select="agy"></select></label><label>Codex 来源<select data-provider-select="codex"></select></label></div>
+      <div class="settings-grid">
+        <label>Antigravity 来源<select data-provider-select="agy"></select></label>
+        <label>Codex 来源<select data-provider-select="codex"></select></label>
+        <label title="当当前来源触发 429 限流或官方额度耗尽时，自动无缝切换至此备用中转源续跑当前回合">AGY 额度耗尽自动切至<select data-fallback-select="agy"></select></label>
+        <label title="当当前来源触发 429 限流或官方额度耗尽时，自动无缝切换至此备用中转源续跑当前回合">Codex 额度耗尽自动切至<select data-fallback-select="codex"></select></label>
+      </div>
       <div id="provider-list"></div><button class="btn btn-sm" id="provider-new" type="button">+ 新建预设</button>
       <form id="provider-form">
         <input type="hidden" name="id" />
@@ -3850,6 +3973,16 @@ dom.stream.addEventListener('click', (ev) => { const button = ev.target.closest(
           populateSelect(select, options, state.room?.[agent + 'ProviderId'] || agent + '-cli-default');
           select.disabled = !state.roomId;
         });
+        document.querySelectorAll('[data-fallback-select]').forEach(select => {
+          const agent = select.dataset.fallbackSelect;
+          const activeId = state.room?.[agent + 'ProviderId'] || agent + '-cli-default';
+          const options = [
+            { value: '', label: '不自动切换（手动）' },
+            ...providers.filter(p => p.agent === agent && p.id !== activeId).map(p => ({ value: p.id, label: p.name })),
+          ];
+          populateSelect(select, options, state.room?.[agent + 'FallbackProviderId'] || '');
+          select.disabled = !state.roomId;
+        });
         document.getElementById('provider-list').innerHTML = providers.filter(p => !p.builtin).map(p => `<div class="provider-row"><strong>${esc(p.agent)} · ${esc(p.name)}</strong><div>${esc(p.baseUrl)} · ${esc(p.apiKeyMasked || (p.apiKeySource === 'env' ? '环境变量' : '未配置 Key'))}</div><div class="provider-actions"><button class="btn btn-sm" data-provider-edit="${esc(p.id)}">编辑</button><button class="btn btn-sm" data-provider-test="${esc(p.id)}">测试连接</button><button class="btn btn-sm" data-provider-delete="${esc(p.id)}">删除</button></div></div>`).join('');
       }
       document.querySelectorAll('[data-open-settings]').forEach(button => button.onclick = () => {
@@ -3865,7 +3998,8 @@ dom.stream.addEventListener('click', (ev) => { const button = ev.target.closest(
             : '';
           return `${agent} 桌面绑定：${sid}${syncText}`;
         }).join('；');
-        renderProviderSettings(); settingsDialog.showModal();
+        renderProviderSettings();
+        settingsDialog.showModal();
       });
       document.getElementById('settings-close').onclick = () => settingsDialog.close();
       document.querySelectorAll('[data-settings-tab]').forEach(button => button.onclick = () => {
@@ -3877,6 +4011,12 @@ dom.stream.addEventListener('click', (ev) => { const button = ev.target.closest(
         updateSelectTitle(select);
         const result = await updateRoomPatch({ [agent + 'ProviderId']: select.value });
         if (result) showToast(agent + ' API 来源已切换，将在当前房间接续历史');
+      });
+      document.querySelectorAll('[data-fallback-select]').forEach(select => select.onchange = async () => {
+        const agent = select.dataset.fallbackSelect;
+        updateSelectTitle(select);
+        const result = await updateRoomPatch({ [agent + 'FallbackProviderId']: select.value || null });
+        if (result) showToast(select.value ? `已配置 ${agent} 额度耗尽自动切换备用来源` : `已关闭 ${agent} 自动备用切换`);
       });
       document.getElementById('provider-new').onclick = () => { providerForm.reset(); providerForm.elements.id.value = ''; providerForm.elements.agent.disabled = false; providerForm.elements.name.focus(); };
       providerForm.onsubmit = async event => {
@@ -3922,6 +4062,365 @@ dom.stream.addEventListener('click', (ev) => { const button = ev.target.closest(
         if (!state.roomId || !confirm('删除当前房间及记录？')) return;
         await callTool('kilonova_room_control', { action: 'delete', roomId: state.roomId }); settingsDialog.close();
       };
+
+      // ======================================================================
+      // Direction 2: Interactive Diff Line-by-Line Annotation & Send-Back
+      // ======================================================================
+      const diffApi = window.KilonovaDiffReview || {
+        parseUnifiedDiff(diffText) {
+          const hunkRe = /^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@(?: (.*))?$/;
+          const res = { metaLines: [], hunks: [], isBinaryOrNotice: false, noticeText: '' };
+          const rows = String(diffText || '').split(/\r?\n/);
+          if (rows.at(-1) === '') rows.pop();
+          let hunk = null, oldL = 0, newL = 0, idx = 0;
+          for (const raw of rows) {
+            const m = hunkRe.exec(raw);
+            if (m) {
+              oldL = Number(m[1]); newL = Number(m[3]);
+              hunk = { header: raw, oldStart: oldL, oldCount: Number(m[2] ?? 1), newStart: newL, newCount: Number(m[4] ?? 1), context: m[5] || '', lines: [] };
+              res.hunks.push(hunk); continue;
+            }
+            if (hunk && raw === '\\ No newline at end of file') {
+              hunk.lines.push({ index: idx++, type: 'noeol', oldLine: null, newLine: null, content: raw.slice(2), raw, anchorKey: hunk.lines.at(-1)?.anchorKey || '' });
+              continue;
+            }
+            if (hunk && (oldL < hunk.oldStart + hunk.oldCount || newL < hunk.newStart + hunk.newCount)) {
+              const t = { '+': 'add', '-': 'del', ' ': 'ctx' }[raw[0]];
+              if (t) {
+                const o = t === 'add' ? null : oldL++;
+                const n = t === 'del' ? null : newL++;
+                hunk.lines.push({ index: idx++, type: t, oldLine: o, newLine: n, content: raw.slice(1), raw, anchorKey: t === 'del' ? `old:${o}` : `new:${n}` });
+                continue;
+              }
+            }
+            hunk = null; res.metaLines.push(raw);
+          }
+          if (!res.hunks.length && res.metaLines.length) { res.isBinaryOrNotice = true; res.noticeText = res.metaLines.join('\n'); }
+          return res;
+        },
+        formatLineRef({ side, startLine, endLine = startLine, lang = 'zh' }) {
+          const p = side === 'old' ? (lang === 'en' ? 'old ' : '旧版 ') : '';
+          return `${p}L${startLine}${endLine === startLine ? '' : `-L${endLine}`}`;
+        },
+        extractSnippetFromParsed(parsed, { startIndex, endIndex, maxLines = 12 }) {
+          const lines = parsed.hunks.flatMap(h => h.lines);
+          if (!lines.length) return '';
+          const s = Math.max(0, Math.min(lines.length - 1, startIndex ?? 0));
+          const e = Math.max(0, Math.min(lines.length - 1, endIndex ?? s));
+          return lines.slice(Math.min(s, e), Math.max(s, e) + 1).filter(l => l.type !== 'noeol').slice(0, maxLines).map(l => l.raw).join('\n');
+        },
+        formatDiffReviewPrompt({ comments, summaryNote = '', language = 'zh' }) {
+          const en = language === 'en';
+          const out = [en ? '## Diff review' : '## Diff 审查', en ? 'Address each inline review comment, then run the relevant tests and report the results.' : '逐条处理以下 Diff 批注，运行相关测试并报告结果。'];
+          if (summaryNote.trim()) out.push(summaryNote.trim());
+          const byPath = new Map();
+          for (const c of comments) { if (!byPath.has(c.path)) byPath.set(c.path, []); byPath.get(c.path).push(c); }
+          for (const [p, list] of byPath) {
+            out.push(`### ${p}`);
+            for (const it of list.slice().sort((a, b) => a.startLine - b.startLine)) {
+              out.push(`[${p} · ${this.formatLineRef({ ...it, lang: language })}]`);
+              if (it.snippet?.trim()) out.push('```diff\n' + it.snippet + '\n```');
+              out.push(it.body.split(/\r?\n/).map(l => `> ${l}`).join('\n'));
+            }
+          }
+          return out.join('\n\n');
+        },
+      };
+
+      const mcpDiffState = {
+        open: false,
+        diff: null,
+        parsedByPath: new Map(),
+        comments: [],
+        editor: null, // { id?, path, side, startLine, endLine, startIndex, endIndex, body, pickingEnd }
+      };
+
+      const drawerDiff = document.getElementById('drawer-diff');
+      const mcpDiffFiles = document.getElementById('mcp-diff-files');
+      const mcpDiffBadge = document.getElementById('mcp-diff-badge');
+      const mcpDiffRangeHint = document.getElementById('mcp-diff-range-hint');
+
+      async function loadMcpDiff() {
+        if (!state.roomId) return;
+        try {
+          const res = await callTool('kilonova_room_control', { action: 'get_diff', roomId: state.roomId }, { merge: false });
+          mcpDiffState.diff = res?.diff || null;
+          mcpDiffState.parsedByPath.clear();
+          for (const f of mcpDiffState.diff?.files || []) {
+            mcpDiffState.parsedByPath.set(f.path, diffApi.parseUnifiedDiff(f.diff || ''));
+          }
+          renderMcpDiff();
+        } catch (err) {
+          showToast(`读取代码改动失败：${err.message}`, 'error', 3500);
+        }
+      }
+
+      function updateMcpDiffBadges() {
+        const fileCount = mcpDiffState.diff?.files?.length || 0;
+        const noteCount = mcpDiffState.comments.length;
+        const totalLabel = noteCount > 0 ? `${fileCount} · 批注 ${noteCount}` : String(fileCount);
+        if (mcpDiffBadge) {
+          mcpDiffBadge.textContent = totalLabel;
+          mcpDiffBadge.classList.toggle('hidden', fileCount === 0 && noteCount === 0);
+        }
+        const qDiff = document.getElementById('q-diff');
+        if (qDiff) qDiff.textContent = noteCount > 0 ? `± 改动 (${noteCount}批注)` : (fileCount > 0 ? `± 改动 (${fileCount})` : '± 改动');
+      }
+
+      function renderMcpDiff() {
+        updateMcpDiffBadges();
+        const diff = mcpDiffState.diff;
+        document.getElementById('mcp-diff-branch').textContent = diff?.isGit ? `⎇ ${diff.branch || 'HEAD'}` : '非 Git';
+        document.getElementById('mcp-diff-summary').textContent = diff?.summary || '点击任意代码行添加行级批注（支持 Shift+点击 或「选终点行」框选区间）';
+
+        const batchBar = document.getElementById('mcp-diff-batch-bar');
+        const notes = mcpDiffState.comments;
+        batchBar.classList.toggle('hidden', notes.length === 0);
+        document.getElementById('mcp-diff-batch-title').textContent = `待发送行级批注 (${notes.length})`;
+        document.getElementById('mcp-diff-batch-chips').innerHTML = notes.map(c => `
+          <span class="diff-batch-chip">
+            <span>${esc(c.path)} ${esc(diffApi.formatLineRef(c))}</span>
+            <button type="button" data-del-diff-note="${esc(c.id)}" title="移除此批注">×</button>
+          </span>
+        `).join('');
+        document.getElementById('btn-mcp-diff-steer').classList.toggle('hidden', !isBusy());
+
+        const picking = mcpDiffState.editor?.pickingEnd;
+        mcpDiffRangeHint.classList.toggle('hidden', !picking);
+
+        const files = diff?.files || [];
+        if (!files.length) {
+          mcpDiffFiles.innerHTML = '<div style="padding:14px;text-align:center;color:var(--text-muted);font-size:12px">当前工作区干净，暂无未提交改动文件</div>';
+          return;
+        }
+
+        mcpDiffFiles.innerHTML = files.map((f, fIdx) => {
+          const parsed = mcpDiffState.parsedByPath.get(f.path) || diffApi.parseUnifiedDiff(f.diff || '');
+          const ed = mcpDiffState.editor;
+          const fileNotes = notes.filter(n => n.path === f.path);
+          let bodyHtml = '';
+          if (!parsed.hunks.length) {
+            bodyHtml = `<div style="padding:8px 12px;color:var(--text-muted);font-family:var(--font-mono);font-size:11.5px">${esc(parsed.noticeText || f.diff || '(无可展示文本差异)')}</div>`;
+          } else {
+            const parts = [];
+            for (const h of parsed.hunks) {
+              parts.push(`<div class="diff-hunk-head">${esc(h.header)}</div>`);
+              for (const ln of h.lines) {
+                if (ln.type === 'noeol') continue;
+                const side = ln.type === 'del' ? 'old' : 'new';
+                const lineNum = side === 'old' ? ln.oldLine : ln.newLine;
+                const inRange = ed && ed.path === f.path && ln.index >= Math.min(ed.startIndex, ed.endIndex) && ln.index <= Math.max(ed.startIndex, ed.endIndex);
+                const prefix = ln.type === 'add' ? '+' : ln.type === 'del' ? '-' : ' ';
+                parts.push(`
+                  <div class="diff-row ${esc(ln.type)}${inRange ? ' selected-range' : ''}" data-diff-path="${esc(f.path)}" data-diff-idx="${ln.index}" data-diff-side="${side}" data-diff-line="${lineNum}">
+                    <span class="diff-ln">${ln.oldLine ?? ''}</span>
+                    <span class="diff-ln">${ln.newLine ?? ''}</span>
+                    <button type="button" class="diff-add-btn" title="在此行添加批注">+</button>
+                    <span class="diff-code">${esc(prefix + ln.content)}</span>
+                  </div>
+                `);
+                for (const saved of fileNotes.filter(n => n.endIndex === ln.index)) {
+                  parts.push(`
+                    <div class="diff-saved-note">
+                      <div style="display:flex;justify-content:space-between;align-items:center;gap:8px">
+                        <strong style="color:var(--gold);font-family:var(--font-mono);font-size:11px">${esc(diffApi.formatLineRef(saved))}</strong>
+                        <span style="display:flex;gap:6px">
+                          <button type="button" class="btn btn-sm" data-edit-diff-note="${esc(saved.id)}">编辑</button>
+                          <button type="button" class="btn btn-sm" style="color:var(--danger)" data-del-diff-note="${esc(saved.id)}">删除</button>
+                        </span>
+                      </div>
+                      <div style="white-space:pre-wrap">${esc(saved.body)}</div>
+                    </div>
+                  `);
+                }
+                if (ed && ed.path === f.path && Math.max(ed.startIndex, ed.endIndex) === ln.index) {
+                  const refTxt = diffApi.formatLineRef(ed);
+                  parts.push(`
+                    <div class="diff-inline-editor">
+                      <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap">
+                        <strong style="color:var(--agy);font-family:var(--font-mono);font-size:11.5px">批注 ${esc(f.path)} · ${esc(refTxt)}</strong>
+                        <button type="button" class="btn btn-sm" data-pick-diff-end="1">${ed.pickingEnd ? '点击目标结束行…' : '↔ 选终点行（多行区间）'}</button>
+                      </div>
+                      <textarea class="field-input" id="mcp-diff-inline-ta" rows="2" placeholder="输入对这几行代码的修改意见（Ctrl+Enter 保存批注）…">${esc(ed.body || '')}</textarea>
+                      <div style="display:flex;justify-content:flex-end;gap:6px">
+                        <button type="button" class="btn btn-sm" data-cancel-diff-ed="1">取消</button>
+                        <button type="button" class="btn btn-primary btn-sm" data-save-diff-ed="1">加入待发批注</button>
+                      </div>
+                    </div>
+                  `);
+                }
+              }
+            }
+            bodyHtml = parts.join('');
+          }
+          return `
+            <details class="diff-file-box"${fIdx < 3 ? ' open' : ''}>
+              <summary>
+                <span class="chip">${esc(f.status || 'M')}</span>
+                <span style="flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(f.path)}</span>
+                ${f.additions ? `<span style="color:var(--ok)">+${f.additions}</span>` : ''}
+                ${f.deletions ? `<span style="color:var(--danger)">-${f.deletions}</span>` : ''}
+                ${fileNotes.length ? `<span class="chip" style="color:var(--gold)">${fileNotes.length} 批注</span>` : ''}
+              </summary>
+              <div>${bodyHtml}</div>
+            </details>
+          `;
+        }).join('');
+      }
+
+      function toggleMcpDiffDrawer(forceOpen) {
+        mcpDiffState.open = forceOpen !== undefined ? forceOpen : !mcpDiffState.open;
+        drawerDiff.classList.toggle('hidden', !mcpDiffState.open);
+        if (mcpDiffState.open) loadMcpDiff();
+      }
+
+      document.getElementById('btn-open-diff').onclick = () => toggleMcpDiffDrawer();
+      document.getElementById('q-diff').onclick = () => toggleMcpDiffDrawer();
+      document.getElementById('btn-mcp-diff-close').onclick = () => toggleMcpDiffDrawer(false);
+      document.getElementById('btn-mcp-diff-refresh').onclick = () => loadMcpDiff();
+      mcpDiffRangeHint.onclick = () => {
+        if (mcpDiffState.editor) { mcpDiffState.editor.pickingEnd = false; renderMcpDiff(); }
+      };
+
+      function saveCurrentInlineDiffNote() {
+        const ed = mcpDiffState.editor;
+        if (!ed) return false;
+        const ta = document.getElementById('mcp-diff-inline-ta');
+        const body = (ta ? ta.value : ed.body || '').trim();
+        if (!body) { showToast('请填写批注内容', 'warn', 2500); ta?.focus(); return false; }
+        const parsed = mcpDiffState.parsedByPath.get(ed.path);
+        const snippet = parsed ? diffApi.extractSnippetFromParsed(parsed, { startIndex: ed.startIndex, endIndex: ed.endIndex }) : '';
+        const item = {
+          id: ed.id || ('dn_' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6)),
+          path: ed.path,
+          side: ed.side,
+          startLine: Math.min(ed.startLine, ed.endLine),
+          endLine: Math.max(ed.startLine, ed.endLine),
+          startIndex: Math.min(ed.startIndex, ed.endIndex),
+          endIndex: Math.max(ed.startIndex, ed.endIndex),
+          snippet,
+          body,
+        };
+        const idx = mcpDiffState.comments.findIndex(c => c.id === item.id);
+        if (idx >= 0) mcpDiffState.comments[idx] = item;
+        else mcpDiffState.comments.push(item);
+        mcpDiffState.editor = null;
+        renderMcpDiff();
+        return true;
+      }
+
+      drawerDiff.addEventListener('click', (ev) => {
+        const delBtn = ev.target.closest('[data-del-diff-note]');
+        if (delBtn) {
+          mcpDiffState.comments = mcpDiffState.comments.filter(c => c.id !== delBtn.dataset.delDiffNote);
+          renderMcpDiff();
+          return;
+        }
+        const editBtn = ev.target.closest('[data-edit-diff-note]');
+        if (editBtn) {
+          const found = mcpDiffState.comments.find(c => c.id === editBtn.dataset.editDiffNote);
+          if (found) { mcpDiffState.editor = { ...found, pickingEnd: false }; renderMcpDiff(); document.getElementById('mcp-diff-inline-ta')?.focus(); }
+          return;
+        }
+        if (ev.target.closest('[data-cancel-diff-ed]')) {
+          mcpDiffState.editor = null; renderMcpDiff(); return;
+        }
+        if (ev.target.closest('[data-save-diff-ed]')) {
+          saveCurrentInlineDiffNote(); return;
+        }
+        if (ev.target.closest('[data-pick-diff-end]')) {
+          const ta = document.getElementById('mcp-diff-inline-ta');
+          if (mcpDiffState.editor) {
+            if (ta) mcpDiffState.editor.body = ta.value;
+            mcpDiffState.editor.pickingEnd = !mcpDiffState.editor.pickingEnd;
+            renderMcpDiff();
+          }
+          return;
+        }
+        const row = ev.target.closest('.diff-row');
+        if (row) {
+          const filePath = row.dataset.diffPath;
+          const idx = Number(row.dataset.diffIdx);
+          const side = row.dataset.diffSide;
+          const line = Number(row.dataset.diffLine);
+          const ta = document.getElementById('mcp-diff-inline-ta');
+          const curEd = mcpDiffState.editor;
+          if (curEd && curEd.path === filePath && (ev.shiftKey || curEd.pickingEnd)) {
+            if (ta) curEd.body = ta.value;
+            curEd.endIndex = idx;
+            curEd.endLine = line;
+            if (curEd.startIndex > curEd.endIndex) {
+              const parsed = mcpDiffState.parsedByPath.get(filePath);
+              const allLines = parsed?.hunks.flatMap(h => h.lines) || [];
+              const a = allLines.find(l => l.index === Math.min(curEd.startIndex, idx));
+              const b = allLines.find(l => l.index === Math.max(curEd.startIndex, idx));
+              curEd.side = (a?.type === 'del' && b?.type === 'del') ? 'old' : 'new';
+              curEd.startLine = (curEd.side === 'old' ? a?.oldLine : (a?.newLine ?? a?.oldLine)) || line;
+              curEd.endLine = (curEd.side === 'old' ? b?.oldLine : (b?.newLine ?? b?.oldLine)) || line;
+            }
+            curEd.pickingEnd = false;
+          } else {
+            mcpDiffState.editor = { path: filePath, side, startLine: line, endLine: line, startIndex: idx, endIndex: idx, body: '', pickingEnd: false };
+          }
+          renderMcpDiff();
+          document.getElementById('mcp-diff-inline-ta')?.focus();
+        }
+      });
+
+      drawerDiff.addEventListener('keydown', (ev) => {
+        if (ev.target?.id === 'mcp-diff-inline-ta' && ev.key === 'Enter' && (ev.ctrlKey || ev.metaKey)) {
+          ev.preventDefault();
+          saveCurrentInlineDiffNote();
+        }
+      });
+
+      document.getElementById('btn-mcp-diff-clear').onclick = () => {
+        mcpDiffState.comments = [];
+        mcpDiffState.editor = null;
+        renderMcpDiff();
+      };
+
+      async function dispatchMcpDiffReview(mode = 'queue') {
+        if (mcpDiffState.editor) {
+          const ta = document.getElementById('mcp-diff-inline-ta');
+          if (ta && ta.value.trim()) { if (!saveCurrentInlineDiffNote()) return; }
+        }
+        if (!mcpDiffState.comments.length || !state.roomId) {
+          showToast('请先点击代码行添加至少 1 条批注', 'warn', 3000);
+          return;
+        }
+        const target = document.getElementById('mcp-diff-target').value || 'codex';
+        const summaryNote = document.getElementById('mcp-diff-note').value || '';
+        const goal = diffApi.formatDiffReviewPrompt({
+          comments: mcpDiffState.comments,
+          summaryNote,
+          language: state.room?.language || 'zh',
+        });
+        const sendBtn = document.getElementById('btn-mcp-diff-send');
+        const steerBtn = document.getElementById('btn-mcp-diff-steer');
+        sendBtn.disabled = true; steerBtn.disabled = true;
+        try {
+          await callTool('kilonova_collaborate', {
+            roomId: state.roomId,
+            goal,
+            target,
+            mode,
+            ...(mode === 'interrupt' && (target === 'agy' || target === 'codex') ? { interruptTarget: target } : {}),
+          });
+          mcpDiffState.comments = [];
+          mcpDiffState.editor = null;
+          document.getElementById('mcp-diff-note').value = '';
+          toggleMcpDiffDrawer(false);
+          showToast(mode === 'interrupt' ? '已打断当前执行并按行级批注重新派发' : '已将 Diff 行级批注一键打回修改', 'info', 3000);
+        } catch (err) {
+          showToast(`发送批注失败：${err.message}`, 'error', 4000);
+        } finally {
+          sendBtn.disabled = false; steerBtn.disabled = false;
+        }
+      }
+
+      document.getElementById('btn-mcp-diff-send').onclick = () => dispatchMcpDiffReview('queue');
+      document.getElementById('btn-mcp-diff-steer').onclick = () => dispatchMcpDiffReview('interrupt');
 
       renderAll();
       connectToHost();

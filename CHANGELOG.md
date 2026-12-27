@@ -2,6 +2,25 @@
 
 All notable changes to **Kilonova** are documented in this file.
 
+## [1.3.0] — 2026-12-27
+
+### Added
+- **Interactive Line-by-Line Diff Review & One-Click Send-Back (`public/diff-review.js`)**:
+  - Added a zero-dependency universal ESM diff parser & prompt builder (`parseUnifiedDiff`, `formatLineRef`, `extractSnippetFromParsed`, `formatDiffReviewPrompt`) supporting Git unified diffs and non-Git workspace notices in both Chinese and English.
+  - Added `kilonova_room_control(action="get_diff")` in the MCP server and `SharedHub.getRoomDiff()`.
+  - Upgraded both the Antigravity MCP side pane (`public/mcp-app.html`) and standalone Web Console (`public/index.html`, `public/app.js`) with clickable diff lines, `Shift+Click` / range-picker multi-line selection, inline comment editing, and a batch review bar to send or interrupt-steer structured review feedback back to the agents in one click.
+- **Automatic Quota & Rate-Limit Provider Failover**:
+  - Added `isQuotaOrRateLimitError()` in `src/providers.js` to detect HTTP `429`, `RESOURCE_EXHAUSTED`, `insufficient_quota`, and Chinese/English quota exhaustion errors while ignoring cancellations and regular errors.
+  - Added per-room `agyFallbackProviderId` and `codexFallbackProviderId` persistence (`src/store.js`, `src/hub.js`, `src/server.js`, `src/mcp/server.js`) and UI selectors in both MCP Settings and Web Settings.
+  - Both live relay turns (`RoomSession._executeTask`) and delegated worker jobs (`SharedHub.startJob`) automatically switch to the configured backup provider on quota exhaustion, replay room history seamlessly, emit a failover notice, and complete the turn without manual intervention.
+- **Web Console Autonomous Mode & Settings Polish**:
+  - Added the **`✦ 自动协同` (`auto`)** route target pill (and Diff send-back option) to the standalone Web Console composer alongside `@Antigravity`, `@Codex`, and `@双方`.
+  - Added a dedicated **`⚙ 设置`** modal in the Web Console for managing per-room primary providers, quota auto-failover backup providers, and connection tests.
+
+### Fixed
+- Fixed a typo in `public/app.js` where the Web Console folder picker button called `apiJson` instead of `apiFetch`.
+- Ensured deleting a custom provider automatically clears any room's `agyFallbackProviderId` / `codexFallbackProviderId` references pointing to it.
+
 ## [1.2.0] — 2026-12-24
 
 ### Added

@@ -2,7 +2,7 @@ import { acquireProcessLease } from './file-lock.js';
 import crypto from 'node:crypto';
 import fs from 'node:fs/promises';
 import path from 'node:path';
-import { buildProviderHistory, getProviderHistory, ProviderStore, redactSecrets } from './providers.js';
+import { buildProviderHistory, getProviderHistory, isQuotaOrRateLimitError, ProviderStore, redactSecrets } from './providers.js';
 import { probeProviderModels } from './cli-detect.js';
 import { EventEmitter } from 'node:events';
 import {
@@ -391,6 +391,8 @@ export class SharedHub extends EventEmitter {
     force = false,
     agyProviderId,
     codexProviderId,
+    agyFallbackProviderId,
+    codexFallbackProviderId,
     agyModel,
     codexModel,
     agyEffort,
@@ -417,6 +419,8 @@ export class SharedHub extends EventEmitter {
     if (!room) {
       await this.providers.resolve('agy', agyProviderId);
       await this.providers.resolve('codex', codexProviderId);
+      if (agyFallbackProviderId) await this.providers.resolve('agy', agyFallbackProviderId);
+      if (codexFallbackProviderId) await this.providers.resolve('codex', codexFallbackProviderId);
       room = await this.store.createRoom({
         projectPath,
         name,
@@ -430,6 +434,8 @@ export class SharedHub extends EventEmitter {
         force,
         agyProviderId,
         codexProviderId,
+        agyFallbackProviderId,
+        codexFallbackProviderId,
         agyModel,
         codexModel,
         agyEffort,
@@ -1664,11 +1670,25 @@ export class SharedHub extends EventEmitter {
           }
         };
 
-        adapter.on('text_delta', onText);
-        adapter.on('thought_delta', onThought);
-        adapter.on('tool_event', onTool);
-        adapter.on('session_info', onSession);
-        adapter.on('approval_request', onApproval);
+        let activeAdapter = adapter;
+        let activeCarryHistory = carryHistory;
+        const bindWorkerEvents = (ad) => {
+          ad.on('text_delta', onText);
+          ad.on('thought_delta', onThought);
+          ad.on('tool_event', onTool);
+          ad.on('session_info', onSession);
+          ad.on('approval_request', onApproval);
+        };
+        const unbindWorkerEvents = (ad) => {
+          if (!ad) return;
+          ad.off('text_delta', onText);
+          ad.off('thought_delta', onThought);
+          ad.off('tool_event', onTool);
+          ad.off('session_info', onSession);
+          ad.off('approval_request', onApproval);
+        };
+
+        bindWorkerEvents(activeAdapter);
 
         if (effectiveMaxTimeoutMs > 0) {
           runState.timer = setTimeout(() => {
@@ -1678,22 +1698,96 @@ export class SharedHub extends EventEmitter {
         }
         resetIdleTimer();
 
-        const send = (prompt, records = []) => sendRecoverableTurn(adapter, {
+        const send = (prompt, records = []) => sendRecoverableTurn(activeAdapter, {
           turnId, text: prompt, systemContext,
           attachments: [...new Map(records.flatMap(m => m.attachments || []).map(att => [att.id, att])).values()].slice(-MAX_MESSAGE_ATTACHMENTS),
         }, () => job.output);
-        const prior = carryHistory ? buildProviderHistory(history, ledger, room.language) : '';
-        let res = await send([desktop, prior, text].filter(Boolean).join('\n\n'), history);
-        if (res.poisonedReason && !res.aborted && !runState.cancelled && !timedOut && adapter.resetSession) {
-          if (carryHistory && !checkpoint) throw new Error(`当前来源无法载入房间上下文：${res.poisonedReason}`);
-          const next = await adapter.resetSession();
-          job.sessionId = next?.sessionId || adapter.sessionId;
-          await saveSession(job.sessionId);
+        const prior = activeCarryHistory ? buildProviderHistory(history, ledger, room.language) : '';
+        let res = {};
+        let primaryErr = null;
+        try {
+          res = await send([desktop, prior, text].filter(Boolean).join('\n\n'), history);
+        } catch (sendErr) {
+          primaryErr = sendErr;
+        }
+
+        const quotaReason = primaryErr?.message || res?.error || res?.poisonedReason || '';
+        const freshRoomForFailover = await this.store.getRoom(roomId) || currentRoom || room;
+        const curProvKey = roomProviderKey(freshRoomForFailover, target);
+        const fbId = freshRoomForFailover[`${target}FallbackProviderId`];
+        if (
+          !runState.cancelled
+          && !timedOut
+          && !res?.aborted
+          && quotaReason
+          && isQuotaOrRateLimitError(quotaReason)
+          && fbId
+          && fbId !== curProvKey
+        ) {
+          const fbProvider = await this.providers.resolve(target, fbId).catch(() => null);
+          if (fbProvider) {
+            unbindWorkerEvents(activeAdapter);
+            await activeAdapter?.dispose?.().catch(() => {});
+            this._adapters.delete(`${roomId}:${target}`);
+            if (target === 'codex' && releaseCodexWriter && fbProvider.mode !== 'cli') {
+              await releaseCodexWriter();
+              releaseCodexWriter = null;
+            } else if (target === 'codex' && !releaseCodexWriter && fbProvider.mode === 'cli') {
+              releaseCodexWriter = await this._claimCodexWriter(roomId, 'worker');
+            }
+            const nextModel = fbProvider.defaultModel || null;
+            const switchedRoom = await this.store.updateRoom(roomId, {
+              [`${target}ProviderId`]: fbProvider.id,
+              [`${target}Model`]: nextModel,
+            });
+            this.emit('room_updated', { roomId, room: switchedRoom });
+            const reasonShort = String(quotaReason).replace(/\s+/g, ' ').trim().slice(0, 140);
+            await this.store.appendMessage(roomId, {
+              sender: 'system',
+              role: 'system',
+              target,
+              kind: 'system',
+              text: `⚡ ${AGENT_DISPLAY_NAMES[target]} 当前来源触发额度或限流（${reasonShort}），已自动切换至备用来源「${fbProvider.name}」并无缝续跑委托任务。`,
+              meta: {
+                reason: 'quota_auto_failover',
+                agent: target,
+                jobId: job.id,
+                fromProviderId: curProvKey,
+                toProviderId: fbProvider.id,
+                toProviderName: fbProvider.name,
+              },
+            });
+            activeAdapter = await this._getOrStartWorkerAdapter(switchedRoom || freshRoomForFailover, target, effectiveRole, effectivePerm);
+            runState.adapter = activeAdapter;
+            bindWorkerEvents(activeAdapter);
+            activeCarryHistory = usesProviderHistory(switchedRoom || freshRoomForFailover, target);
+            primaryErr = null;
+            res = {};
+            turnId = makeId('jturn');
+            Object.assign(job, { output: '', thought: '', tools: [] });
+            Object.assign(runState.activeMessage, { turnId, text: '', thought: '', tools: [] });
+            scheduleLiveProgressFlush();
+            const allMsgs = await this.store.getMessages(roomId);
+            const replay = getProviderHistory(allMsgs, null, requestMessage.id);
+            const fbContext = buildProviderHistory(replay, ledger, room.language);
+            if (!runState.cancelled && !timedOut) {
+              res = await send([fbContext, text].filter(Boolean).join('\n\n'), replay);
+            }
+          }
+        }
+        if (primaryErr) throw primaryErr;
+
+        if (res.poisonedReason && !res.aborted && !runState.cancelled && !timedOut && activeAdapter.resetSession) {
+          if (activeCarryHistory && !checkpoint) throw new Error(`当前来源无法载入房间上下文：${res.poisonedReason}`);
+          const next = await activeAdapter.resetSession();
+          job.sessionId = next?.sessionId || activeAdapter.sessionId;
+          await this.store.updateRuntimeSession(roomId, target, 'workerId', job.sessionId, { providerKey: activeAdapter.providerKey });
           turnId = makeId('jturn');
           Object.assign(job, { output: '', thought: '', tools: [] });
           Object.assign(runState.activeMessage, { turnId, text: '', thought: '', tools: [] });
           scheduleLiveProgressFlush();
-          const replay = carryHistory ? getProviderHistory(messages, null, requestMessage.id) : null;
+          const allMsgs = messages.length ? messages : await this.store.getMessages(roomId);
+          const replay = activeCarryHistory ? getProviderHistory(allMsgs, null, requestMessage.id) : null;
           const context = replay ? buildProviderHistory(replay, ledger, room.language) : buildSessionRecoveryContext({
             messages: await this.store.getMessages(roomId), ledger,
             excludeMessageId: requestMessage.id, language: room.language,
@@ -1714,7 +1808,7 @@ export class SharedHub extends EventEmitter {
         runState.activeMessage.tools = job.tools.map((tool) => ({ ...tool }));
         if (res.sessionId) {
           job.sessionId = res.sessionId;
-          await saveSession(res.sessionId);
+          await this.store.updateRuntimeSession(roomId, target, 'workerId', res.sessionId, { providerKey: activeAdapter.providerKey });
         }
 
         // Capture workspace changed files after execution
@@ -1731,8 +1825,8 @@ export class SharedHub extends EventEmitter {
           job.error = timedOut ? (timeoutReason || `Job timed out after ${effectiveMaxTimeoutMs}ms`) : null;
         } else {
           job.status = 'done';
-          if (carryHistory) continuity = {
-            id: res.sessionId || adapter.sessionId, providerKey: adapter.providerKey,
+          if (activeCarryHistory) continuity = {
+            id: res.sessionId || activeAdapter.sessionId, providerKey: activeAdapter.providerKey,
             throughId: messages.at(-1)?.id,
           };
         }
@@ -2125,12 +2219,28 @@ export class SharedHub extends EventEmitter {
     }
     return saved;
   }
+  async getRoomDiff(roomId) {
+    await this.init();
+    const room = await this.store.getRoom(roomId);
+    if (!room) throw new Error(`Room not found: ${roomId}`);
+    const activeSession = this.orchestrator.getActiveSession(roomId);
+    if (activeSession && typeof activeSession.getDiff === 'function') {
+      return activeSession.getDiff();
+    }
+    const prevSnapshot = await this.store.readSyncSnapshot(roomId);
+    const report = await inspectWorkspaceDiff(room.projectPath, prevSnapshot);
+    return toPublicDiff(report);
+  }
+
   async deleteProvider(id) {
     const provider = await this.providers.getRaw(id);
     await this.providers.delete(id);
     this._providerCatalogs.delete(id);
-    for (const room of await this.store.listRooms()) if (room[`${provider.agent}ProviderId`] === id) {
-      await this.updateRoom(room.id, { [`${provider.agent}ProviderId`]: null });
+    for (const room of await this.store.listRooms()) {
+      const clearPatch = {};
+      if (room[`${provider.agent}ProviderId`] === id) clearPatch[`${provider.agent}ProviderId`] = null;
+      if (room[`${provider.agent}FallbackProviderId`] === id) clearPatch[`${provider.agent}FallbackProviderId`] = null;
+      if (Object.keys(clearPatch).length > 0) await this.updateRoom(room.id, clearPatch);
     }
   }
   getPaneProviderCatalog(id) {
@@ -2161,11 +2271,16 @@ export class SharedHub extends EventEmitter {
   async updateRoom(roomId, patch = {}) {
     await this.init();
     const before = await this.store.getRoom(roomId);
-    for (const agent of ['agy', 'codex']) if (patch[`${agent}ProviderId`] !== undefined) {
-      await this.providers.resolve(agent, patch[`${agent}ProviderId`]);
-      if (before && roomProviderKey(before, agent) !== roomProviderKey({ ...before, ...patch }, agent)) {
-        await this._resetProviderAdapter(roomId, agent, { relay: false });
-        patch = { ...patch, [`${agent}Model`]: patch[`${agent}Model`] ?? null };
+    for (const agent of ['agy', 'codex']) {
+      if (patch[`${agent}ProviderId`] !== undefined) {
+        await this.providers.resolve(agent, patch[`${agent}ProviderId`]);
+        if (before && roomProviderKey(before, agent) !== roomProviderKey({ ...before, ...patch }, agent)) {
+          await this._resetProviderAdapter(roomId, agent, { relay: false });
+          patch = { ...patch, [`${agent}Model`]: patch[`${agent}Model`] ?? null };
+        }
+      }
+      if (patch[`${agent}FallbackProviderId`]) {
+        await this.providers.resolve(agent, patch[`${agent}FallbackProviderId`]);
       }
     }
     const activeSession = this.orchestrator.getActiveSession(roomId);

@@ -90,10 +90,16 @@
           <span class="btn-plus" aria-hidden="true">+</span>
           <span>新建协作房间</span>
         </button>
-        <a class="btn-create-room film-launch-link" href="/film.html" target="_blank" rel="noreferrer">
-          <span aria-hidden="true"><svg class="ui-icon" aria-hidden="true"><use href="#ui-spark"/></svg></span>
-          <span>双星协同动画</span>
-        </a>
+        <div class="sidebar-action-row">
+          <button type="button" class="btn-create-room btn-sidebar-mini" id="btn-open-settings" title="设置：API 来源与额度耗尽自动切源">
+            <span aria-hidden="true">⚙</span>
+            <span>设置</span>
+          </button>
+          <a class="btn-create-room btn-sidebar-mini film-launch-link" href="/film.html" target="_blank" rel="noreferrer">
+            <span aria-hidden="true"><svg class="ui-icon" aria-hidden="true"><use href="#ui-spark"/></svg></span>
+            <span>双星动画</span>
+          </a>
+        </div>
       </div>
 
       <div class="sidebar-section-header">
@@ -229,11 +235,14 @@
             </button>
 
             <!-- Diff Drawer Toggle -->
-            <button type="button" class="btn-drawer-toggle active" id="btn-toggle-drawer" title="展开或收起右侧文件改动抽屉">
+            <button type="button" class="btn-drawer-toggle active" id="btn-toggle-drawer" title="展开或收起右侧文件改动与批注抽屉">
               <span class="drawer-toggle-icon" aria-hidden="true">±</span>
               <span>文件改动</span>
               <span class="diff-count-badge" id="diff-count-badge">0</span>
             </button>
+
+            <!-- Settings -->
+            <button type="button" class="icon-btn" id="btn-top-settings" title="设置（API 来源与额度耗尽自动切源）">⚙</button>
           </div>
         </header>
 
@@ -254,7 +263,10 @@
           <div class="composer-toolbar">
             <button type="button" class="icon-btn" id="btn-add-image" title="添加图片 / Ctrl+V 粘贴截图"><svg class="ui-icon" aria-hidden="true"><use href="#ui-photo"/></svg> 图片</button>
             <div class="target-selector" id="target-selector" role="group" aria-label="指定发送目标">
-              <button type="button" class="target-pill target-agy active" data-target="agy">
+              <button type="button" class="target-pill target-auto active" data-target="auto" title="双星自主协同：Antigravity 拆解规划并自动接力 Codex 实现与验收">
+                <span class="star-dot dot-auto"></span>✦ 自动协同
+              </button>
+              <button type="button" class="target-pill target-agy" data-target="agy">
                 <span class="star-dot dot-agy"></span>@Antigravity
               </button>
               <button type="button" class="target-pill target-codex" data-target="codex">
@@ -329,14 +341,37 @@
         </button>
       </div>
 
-      <!-- Tab 1: Workspace Diff & Solo Sync -->
+      <!-- Tab 1: Workspace Diff, Inline Review & Solo Sync -->
       <div class="drawer-panel" id="drawer-panel-diff">
         <div class="drawer-sync-bar">
           <button type="button" class="btn-sync-solo" id="btn-sync-solo">
             <span class="sync-icon" aria-hidden="true"><svg class="ui-icon" aria-hidden="true"><use href="#ui-refresh"/></svg></span>
             <span>同步外部单聊变更</span>
           </button>
-          <div class="diff-summary" id="diff-summary">尚未加载工作区状态</div>
+          <div class="diff-summary" id="diff-summary">点击任意代码行可添加逐行批注并一键打回</div>
+        </div>
+
+        <div class="web-diff-range-hint hidden" id="web-diff-range-hint" role="button" tabindex="0">
+          正在选择区间结束行：点击同一文件的目标行完成框选（点此取消）
+        </div>
+
+        <div class="web-diff-batch-bar hidden" id="web-diff-batch-bar">
+          <div class="web-diff-batch-head">
+            <strong id="web-diff-batch-title">待发送批注 (0)</strong>
+            <button type="button" class="hub-mini-btn danger" id="btn-web-diff-clear">清空</button>
+          </div>
+          <div class="web-diff-batch-chips" id="web-diff-batch-chips"></div>
+          <input type="text" id="web-diff-note" class="web-diff-note-input" placeholder="可选：补充整体审查说明…" />
+          <div class="web-diff-batch-actions">
+            <select id="web-diff-target" aria-label="批注打回目标">
+              <option value="auto">打回给 ✦ 自动协同</option>
+              <option value="codex" selected>打回给 @Codex</option>
+              <option value="agy">打回给 @Antigravity</option>
+              <option value="all">打回给 @双方</option>
+            </select>
+            <button type="button" class="btn-primary btn-sm-web" id="btn-web-diff-send">一键打回修改</button>
+            <button type="button" class="btn-send-interrupt btn-sm-web hidden" id="btn-web-diff-steer">⚡ 打断重派</button>
+          </div>
         </div>
 
         <div class="diff-files" id="diff-files">
@@ -543,6 +578,50 @@
           <button type="submit" class="btn-primary" id="btn-submit-room">创建并进入房间</button>
         </div>
       </form>
+    </div>
+  </div>
+
+  <!-- ==================== SETTINGS MODAL (PROVIDERS & AUTO-FAILOVER) ==================== -->
+  <div class="modal-backdrop hidden" id="settings-modal" role="dialog" aria-modal="true" aria-labelledby="settings-modal-title">
+    <div class="modal-dialog modal-dialog-wide">
+      <div class="modal-header">
+        <div>
+          <h3 id="settings-modal-title">⚙ 设置 · API 来源与自动切源</h3>
+          <p class="modal-subtitle">管理当前房间的 AGY / Codex 主来源，以及额度耗尽或 429 限流时的自动备用中转源</p>
+        </div>
+        <button type="button" class="icon-btn" id="btn-close-settings" aria-label="关闭设置弹窗">✕</button>
+      </div>
+
+      <div class="settings-panel" id="settings-panel-providers">
+        <div class="failover-note">
+          当当前房间的 Antigravity 或 Codex 触发 <code>429</code> 限流、<code>RESOURCE_EXHAUSTED</code> 或官方额度耗尽时，系统会自动无缝切换至下方设置的备用中转源，并携带完整房间上下文续跑当前回合。
+        </div>
+        <div class="form-row-2">
+          <div class="form-field">
+            <label for="web-room-agy-provider">当前房间 AGY 主来源</label>
+            <select id="web-room-agy-provider"></select>
+          </div>
+          <div class="form-field">
+            <label for="web-room-agy-fallback">AGY 额度耗尽自动切至</label>
+            <select id="web-room-agy-fallback"></select>
+          </div>
+        </div>
+        <div class="form-row-2">
+          <div class="form-field">
+            <label for="web-room-codex-provider">当前房间 Codex 主来源</label>
+            <select id="web-room-codex-provider"></select>
+          </div>
+          <div class="form-field">
+            <label for="web-room-codex-fallback">Codex 额度耗尽自动切至</label>
+            <select id="web-room-codex-fallback"></select>
+          </div>
+        </div>
+        <div class="remote-status-msg" id="web-provider-status"></div>
+        <div class="remote-devices-section">
+          <div class="remote-section-title">已配置的 API 来源预设（可在桌面侧边栏或此处管理）</div>
+          <div id="web-providers-list" class="remote-devices-list"></div>
+        </div>
+      </div>
     </div>
   </div>
 

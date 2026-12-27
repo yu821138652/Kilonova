@@ -8,7 +8,7 @@
 
 *让 Antigravity 与 Codex 实时对话、自动收敛、并行交付的零依赖本地双星协作中枢*
 
-[![Release](https://img.shields.io/badge/release-v1.2.0-818CF8)](https://github.com/yu821138652/Kilonova/releases/tag/v1.2.0)
+[![Release](https://img.shields.io/badge/release-v1.3.0-818CF8)](https://github.com/yu821138652/Kilonova/releases/tag/v1.3.0)
 [![CI](https://github.com/yu821138652/Kilonova/actions/workflows/ci.yml/badge.svg)](https://github.com/yu821138652/Kilonova/actions/workflows/ci.yml)
 [![Node.js >= 22](https://img.shields.io/badge/Node.js-24%2B%20%28%3E%3D22%29-339933?logo=node.js&logoColor=white)](https://nodejs.org/)
 [![Zero Dependencies](https://img.shields.io/badge/dependencies-0-22D3EE)](#核心工程保证)
@@ -32,11 +32,13 @@
 
 同时使用 **Antigravity (Gemini)** 与 **Codex (GPT)** 时，两个 Agent 彼此“失明”——架构设计、代码 Diff、测试结论全靠人工来回复制粘贴；同时开多个重型窗口又吃掉大量内存。
 
-**Kilonova v1.2** 用纯 **Node.js（零第三方依赖）** 在本机搭起一座轻量的 **Shared Hub**，把 Antigravity 与 Codex 融合成一对能互相看见、能自动分工接力、也能随时切回原生单聊的“双星引擎”：
+**Kilonova v1.3** 用纯 **Node.js（零第三方依赖）** 在本机搭起一座轻量的 **Shared Hub**，把 Antigravity 与 Codex 融合成一对能互相看见、能自动分工接力、也能随时切回原生单聊的“双星引擎”：
 
 - **Antigravity 原生内置双星控制台（推荐主力）**：安装插件后直接点开 Antigravity 左上角 **`Kilonova`**（全屏工作台）或右侧 **`Kilonova`**（侧边栏），**免开浏览器**原地发目标、看实时流式对话、点内联审批。
+- **Diff 逐行批注一键打回**：内置代码改动抽屉支持点击任意行或框选多行区间添加行级批注，汇总生成带文件路径、精确行号与差异片段的审查指令，一键排队打回或打断重派。
+- **额度耗尽自动切换备用中转源**：支持按房间为 Antigravity / Codex 配置备用 API 来源，触发 `429` 限流或官方额度耗尽时自动无缝切源并携带完整上下文续跑当前回合。
 - **对称双端自动同步**：同时接入 Antigravity Desktop 与 Codex Desktop 原生 Hook + MCP，双方通过增量游标与共享账本保持上下文一致，官方 Codex 线程经心跳租约协调写入，不重复建乱线程。
-- **可选独立深空 Web 协作室**：随时运行 `kilonova` 在独立大屏浏览器里打开完整群聊与三标签可观测台（`文件改动` / `共享账本` / `任务与租约`）。
+- **可选独立深空 Web 协作室**：随时运行 `kilonova` 在独立大屏浏览器里打开完整群聊（支持 `✦ 自动协同` / `@Antigravity` / `@Codex` / `@双方`）与三标签可观测台（`文件改动与批注` / `共享账本` / `任务与租约`）。
 
 ---
 

@@ -49,7 +49,14 @@ export function normalizeRoomSessions(input = {}) {
 
 function withRoomSessions(room) {
   const sessions = normalizeRoomSessions(room);
-  const result = { agyProviderId: null, codexProviderId: null, ...room, sessions };
+  const result = {
+    agyProviderId: null,
+    codexProviderId: null,
+    agyFallbackProviderId: null,
+    codexFallbackProviderId: null,
+    ...room,
+    sessions,
+  };
   for (const client of ['agy', 'codex']) {
     const { desktopId, relayId, workerId } = sessions[client];
     result[`${client}SessionId`] = desktopId ?? relayId ?? workerId ?? null;
@@ -531,6 +538,8 @@ export class RoomStore {
       sessions: normalizeRoomSessions(input),
       agyProviderId: input.agyProviderId || null,
       codexProviderId: input.codexProviderId || null,
+      agyFallbackProviderId: input.agyFallbackProviderId || null,
+      codexFallbackProviderId: input.codexFallbackProviderId || null,
       agyModel: normalizeModel(input.agyModel) ?? null,
       codexModel: normalizeModel(input.codexModel) ?? null,
       agyEffort: normalizeEffort(input.agyEffort) ?? null,
@@ -612,6 +621,12 @@ export class RoomStore {
       }
       if (patch.agyModel !== undefined) {
         updated.agyModel = normalizeModel(patch.agyModel);
+      }
+      for (const agent of ['agy', 'codex']) {
+        const fbField = `${agent}FallbackProviderId`;
+        if (patch[fbField] !== undefined) {
+          updated[fbField] = patch[fbField] ? String(patch[fbField]).trim() : null;
+        }
       }
       if (patch.codexModel !== undefined) {
         updated.codexModel = normalizeModel(patch.codexModel);

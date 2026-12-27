@@ -18,6 +18,14 @@ export function redactSecrets(value, secrets = []) {
   if (value && typeof value === 'object') return Object.fromEntries(Object.entries(value).map(([k,v]) => [k, redactSecrets(v, secrets)]));
   return value;
 }
+export function isQuotaOrRateLimitError(errOrText) {
+  const text = typeof errOrText === 'string'
+    ? errOrText
+    : String(errOrText?.message || errOrText || '');
+  if (!text) return false;
+  if (/^\s*(?:job\s+cancelled|cancelled|aborted|interrupted)\b/i.test(text)) return false;
+  return /\b(?:http\s*429|status(?:\s*code)?\s*[:=]?\s*429|error\s*429|too\s+many\s+requests|rate[\s_-]*limit(?:ed|_exceeded)?|quota[\s_-]*(?:exceeded|exhausted|limit|reached)|resource_exhausted|insufficient_quota|usage[\s_-]*limit(?:\s+reached|\s+exceeded)?|billing_hard_limit|credit\s+balance\s+is\s+too\s+low|out\s+of\s+(?:quota|credits))\b|(?:额度(?:不足|已用完|耗尽|超限|达到上限)|配额(?:不足|已满|耗尽|超限)|触发限流|请求过于频繁)/i.test(text);
+}
 export class ProviderStore {
   constructor(dataDir = DEFAULT_DATA_DIR) { this.dataDir = path.resolve(dataDir); this.file = path.join(this.dataDir, 'providers.json'); this.queue = Promise.resolve(); }
   async _read() { try { return JSON.parse(await fs.readFile(this.file, 'utf8')).providers || []; } catch (e) { if (e.code === 'ENOENT') return []; throw e; } }

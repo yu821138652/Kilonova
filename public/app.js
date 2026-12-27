@@ -1,6 +1,12 @@
 // Kilonova — Real-time Dual-Agent Collaboration Room Client (Zero-Dependency ES Module)
 
-import { renderMarkdown, escapeHtml, renderDiffLines } from './markdown.js';
+import { renderMarkdown, escapeHtml } from './markdown.js';
+import {
+  parseUnifiedDiff,
+  formatLineRef,
+  extractSnippetFromParsed,
+  formatDiffReviewPrompt,
+} from './diff-review.js';
 
 const STORAGE_LAST_ROOM = 'kilonova:lastRoomId';
 const STORAGE_PROJECTS = 'kilonova.collapsedProjects';
@@ -45,12 +51,16 @@ const state = {
   timelineIndex: new Map(), // key -> entry
   pendingApprovals: new Map(), // approvalId -> approval object
   diff: null,
+  diffParsedByPath: new Map(),
+  diffComments: [],
+  diffEditor: null,
+  providers: [],
   ledger: null,
   jobs: [],
   leases: [],
   drawerTab: 'diff', // 'diff' | 'ledger' | 'jobs'
   drawerOpen: window.innerWidth > 1080,
-  target: 'agy', // 'agy' | 'codex' | 'all'
+  target: 'auto', // 'auto' | 'agy' | 'codex' | 'all'
   sse: null,
   sseReconnectTimer: null,
   sseReconnectAttempt: 0,
@@ -81,6 +91,8 @@ const dom = {
   healthAgy: document.getElementById('health-agy'),
   healthCodex: document.getElementById('health-codex'),
   btnOpenCreateModal: document.getElementById('btn-open-create-modal'),
+  btnOpenSettings: document.getElementById('btn-open-settings'),
+  btnTopSettings: document.getElementById('btn-top-settings'),
   btnHeroCreate: document.getElementById('btn-hero-create'),
   roomCountBadge: document.getElementById('room-count-badge'),
   roomsList: document.getElementById('rooms-list'),
@@ -130,6 +142,18 @@ const dom = {
   btnSyncSolo: document.getElementById('btn-sync-solo'),
   diffSummary: document.getElementById('diff-summary'),
   diffFiles: document.getElementById('diff-files'),
+  webDiffRangeHint: document.getElementById('web-diff-range-hint'),
+  webDiffBatchBar: document.getElementById('web-diff-batch-bar'),
+  webDiffBatchTitle: document.getElementById('web-diff-batch-title'),
+  webDiffBatchChips: document.getElementById('web-diff-batch-chips'),
+  webDiffNote: document.getElementById('web-diff-note'),
+  webDiffTarget: document.getElementById('web-diff-target'),
+  btnWebDiffSend: document.getElementById('btn-web-diff-send'),
+  btnWebDiffSteer: document.getElementById('btn-web-diff-steer'),
+  btnWebDiffClear: document.getElementById('btn-web-diff-clear'),
+  settingsModal: document.getElementById('settings-modal'),
+  btnCloseSettings: document.getElementById('btn-close-settings'),
+  settingsPanelProviders: document.getElementById('settings-panel-providers'),
   handoffCompose: document.getElementById('handoff-compose'),
   handoffMiniForm: document.getElementById('handoff-mini-form'),
   btnHandoffSubmit: document.getElementById('btn-handoff-submit'),
@@ -292,6 +316,7 @@ function roleDisplayLabel(role) {
 }
 
 function targetDisplayLabel(target) {
+  if (target === 'auto') return '→ ✦ 自动协同';
   if (target === 'agy') return '→ @Antigravity';
   if (target === 'codex') return '→ @Codex';
   if (target === 'all') return '→ @双方';
@@ -423,13 +448,14 @@ async function loadRooms() {
     updateSeen(state.rooms, state.activeRoomId);
     renderRoomsList();
 
-    // Auto-select room from URL hash, localStorage, or first room
+    // Auto-select room from URL query (?room=...), URL hash, localStorage, or first room
     if (!state.activeRoomId && state.rooms.length > 0) {
+      const queryRoom = new URLSearchParams(window.location.search).get('room');
       const hashMatch = window.location.hash.match(/room=([^&]+)/);
       const hashId = hashMatch ? decodeURIComponent(hashMatch[1]) : null;
       let savedId;
       try { savedId = localStorage.getItem(STORAGE_LAST_ROOM); } catch { /* Storage disabled. */ }
-      const preferred = [hashId, savedId, state.rooms[0].id].find(
+      const preferred = [queryRoom, hashId, savedId, state.rooms[0].id].find(
         (id) => id && state.rooms.some((r) => r.id === id)
       );
       if (preferred) {
@@ -605,6 +631,8 @@ async function selectRoom(roomId) {
     saveCollapsedProjects();
   }
   state.activeRoomId = roomId;
+  state.diffComments = [];
+  state.diffEditor = null;
   updateSeen(state.rooms, roomId);
   try { localStorage.setItem(STORAGE_LAST_ROOM, roomId); } catch { /* URL still tracks the room. */ }
   window.history.replaceState(null, '', `#room=${encodeURIComponent(roomId)}`);
@@ -1292,7 +1320,7 @@ function renderFullTimeline() {
       <div class="chat-welcome-banner">
         <h4>✦ 协作室已就绪 — ${escapeHtml(room?.name || '')}</h4>
         <p>当前为 <strong>${escapeHtml(modeLabel)}</strong>。<br/>
-        在下方选择 <code>@Antigravity</code>、<code>@Codex</code> 或 <code>@双方</code> 发送首个任务，双方将在对话流中通过显式 <code>@</code> 自动接力协作。</p>
+        在下方选择 <code>✦ 自动协同</code>、<code>@Antigravity</code>、<code>@Codex</code> 或 <code>@双方</code> 发送首个任务，双方将在对话流中通过显式 <code>@</code> 自动接力协作。</p>
       </div>
     `;
     return;
@@ -1724,6 +1752,8 @@ function renderDiffDrawer() {
     dom.diffCountBadge.textContent = '0';
     dom.diffCountBadge.classList.remove('has-changes');
     dom.tabCountDiff.textContent = '0';
+    dom.webDiffBatchBar?.classList.add('hidden');
+    dom.webDiffRangeHint?.classList.add('hidden');
     dom.diffFiles.innerHTML = '<div class="diff-empty-state">暂无工作区文件改动</div>';
     return;
   }
@@ -1737,36 +1767,179 @@ function renderDiffDrawer() {
   }
 
   const files = Array.isArray(diff.files) ? diff.files : [];
-  dom.diffCountBadge.textContent = String(files.length);
-  dom.diffCountBadge.classList.toggle('has-changes', files.length > 0);
+  const notes = state.diffComments;
+  state.diffParsedByPath.clear();
+  for (const f of files) {
+    state.diffParsedByPath.set(f.path, parseUnifiedDiff(f.diff || ''));
+  }
+
+  dom.diffCountBadge.textContent = notes.length > 0 ? `${files.length}·${notes.length}` : String(files.length);
+  dom.diffCountBadge.classList.toggle('has-changes', files.length > 0 || notes.length > 0);
   dom.tabCountDiff.textContent = String(files.length);
   dom.diffSummary.textContent =
-    diff.summary || (files.length > 0 ? `共 ${files.length} 个文件存在改动` : '工作区干净，暂无未提交改动');
+    diff.summary || (files.length > 0 ? `共 ${files.length} 个文件存在改动（点击代码行可逐行批注）` : '工作区干净，暂无未提交改动');
+
+  dom.webDiffRangeHint?.classList.toggle('hidden', !state.diffEditor?.pickingEnd);
+  if (dom.webDiffBatchBar) {
+    dom.webDiffBatchBar.classList.toggle('hidden', notes.length === 0);
+    dom.webDiffBatchTitle.textContent = `待发送行级批注 (${notes.length})`;
+    dom.webDiffBatchChips.innerHTML = notes.map((c) => `
+      <span class="web-diff-chip">
+        <span>${escapeHtml(c.path)} ${escapeHtml(formatLineRef(c))}</span>
+        <button type="button" data-web-del-note="${escapeHtml(c.id)}" title="移除此批注">×</button>
+      </span>
+    `).join('');
+    dom.btnWebDiffSteer?.classList.toggle('hidden', !isAgentBusy());
+  }
 
   if (files.length === 0) {
     dom.diffFiles.innerHTML = '<div class="diff-empty-state">工作区干净，暂无改动文件</div>';
     return;
   }
 
+  const ed = state.diffEditor;
   dom.diffFiles.innerHTML = files
-    .map((f) => {
+    .map((f, fIdx) => {
       const statusChar = String(f.status || 'M').trim().charAt(0).toUpperCase() || 'M';
       const statusClass = ['M', 'A', 'D', 'R'].includes(statusChar) ? `status-${statusChar}` : 'status-U';
       const addStr = Number(f.additions) > 0 ? `<span class="stat-add">+${f.additions}</span>` : '';
       const delStr = Number(f.deletions) > 0 ? `<span class="stat-del">-${f.deletions}</span>` : '';
+      const parsed = state.diffParsedByPath.get(f.path) || parseUnifiedDiff(f.diff || '');
+      const fileNotes = notes.filter((n) => n.path === f.path);
 
+      let bodyHtml = '';
+      if (!parsed.hunks.length) {
+        bodyHtml = `<div class="web-diff-notice">${escapeHtml(parsed.noticeText || f.diff || '(无可展示文本差异)')}</div>`;
+      } else {
+        const parts = [];
+        for (const h of parsed.hunks) {
+          parts.push(`<div class="web-diff-hunk">${escapeHtml(h.header)}</div>`);
+          for (const ln of h.lines) {
+            if (ln.type === 'noeol') continue;
+            const side = ln.type === 'del' ? 'old' : 'new';
+            const lineNum = side === 'old' ? ln.oldLine : ln.newLine;
+            const inRange = ed && ed.path === f.path
+              && ln.index >= Math.min(ed.startIndex, ed.endIndex)
+              && ln.index <= Math.max(ed.startIndex, ed.endIndex);
+            const prefix = ln.type === 'add' ? '+' : ln.type === 'del' ? '-' : ' ';
+            parts.push(`
+              <div class="web-diff-row ${escapeHtml(ln.type)}${inRange ? ' selected-range' : ''}" data-wdiff-path="${escapeHtml(f.path)}" data-wdiff-idx="${ln.index}" data-wdiff-side="${side}" data-wdiff-line="${lineNum}">
+                <span class="web-diff-ln">${ln.oldLine ?? ''}</span>
+                <span class="web-diff-ln">${ln.newLine ?? ''}</span>
+                <button type="button" class="web-diff-plus" title="在此行添加批注">+</button>
+                <span class="web-diff-code">${escapeHtml(prefix + ln.content)}</span>
+              </div>
+            `);
+            for (const saved of fileNotes.filter((n) => n.endIndex === ln.index)) {
+              parts.push(`
+                <div class="web-diff-saved">
+                  <div class="web-diff-head-row">
+                    <strong style="color:var(--agy-gold);font-family:var(--font-mono);font-size:11px">${escapeHtml(formatLineRef(saved))}</strong>
+                    <span style="display:flex;gap:5px">
+                      <button type="button" class="hub-mini-btn" data-web-edit-note="${escapeHtml(saved.id)}">编辑</button>
+                      <button type="button" class="hub-mini-btn danger" data-web-del-note="${escapeHtml(saved.id)}">删除</button>
+                    </span>
+                  </div>
+                  <div style="white-space:pre-wrap">${escapeHtml(saved.body)}</div>
+                </div>
+              `);
+            }
+            if (ed && ed.path === f.path && Math.max(ed.startIndex, ed.endIndex) === ln.index) {
+              parts.push(`
+                <div class="web-diff-editor">
+                  <div class="web-diff-head-row">
+                    <strong style="color:var(--agy-cyan);font-family:var(--font-mono);font-size:11px">${escapeHtml(formatLineRef(ed))}</strong>
+                    <button type="button" class="hub-mini-btn" data-web-pick-end="1">${ed.pickingEnd ? '请点目标结束行…' : '↔ 选终点行'}</button>
+                  </div>
+                  <textarea id="web-diff-inline-ta" rows="2" placeholder="输入对这几行代码的修改意见（Ctrl+Enter 保存）…">${escapeHtml(ed.body || '')}</textarea>
+                  <div style="display:flex;justify-content:flex-end;gap:6px">
+                    <button type="button" class="hub-mini-btn" data-web-cancel-ed="1">取消</button>
+                    <button type="button" class="btn-primary btn-sm-web" data-web-save-ed="1">加入批注</button>
+                  </div>
+                </div>
+              `);
+            }
+          }
+        }
+        bodyHtml = parts.join('');
+      }
+
+      const openAttr = (fIdx < 2 || fileNotes.length > 0 || ed?.path === f.path) ? ' open' : '';
       return `
-        <details class="diff-file-card">
+        <details class="diff-file-card"${openAttr}>
           <summary title="${escapeHtml(f.path)}">
             <span class="file-status-badge ${statusClass}">${escapeHtml(statusChar)}</span>
             <span class="diff-file-path">${escapeHtml(f.path)}</span>
-            <span class="diff-file-stats">${addStr}${delStr}</span>
+            <span class="diff-file-stats">${addStr}${delStr}${fileNotes.length ? `<span class="mini-tag" style="margin-left:4px">${fileNotes.length}批注</span>` : ''}</span>
           </summary>
-          <div class="diff-viewer">${renderDiffLines(f.diff)}</div>
+          <div class="diff-viewer">${bodyHtml}</div>
         </details>
       `;
     })
     .join('');
+}
+
+function saveWebDiffEditor() {
+  const ed = state.diffEditor;
+  if (!ed) return false;
+  const ta = document.getElementById('web-diff-inline-ta');
+  const body = (ta ? ta.value : ed.body || '').trim();
+  if (!body) {
+    showToast('请先填写批注内容', 'warn', 2200);
+    ta?.focus();
+    return false;
+  }
+  const parsed = state.diffParsedByPath.get(ed.path);
+  const snippet = parsed ? extractSnippetFromParsed(parsed, { startIndex: ed.startIndex, endIndex: ed.endIndex }) : '';
+  const item = {
+    id: ed.id || ('wdn_' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6)),
+    path: ed.path,
+    side: ed.side,
+    startLine: Math.min(ed.startLine, ed.endLine),
+    endLine: Math.max(ed.startLine, ed.endLine),
+    startIndex: Math.min(ed.startIndex, ed.endIndex),
+    endIndex: Math.max(ed.startIndex, ed.endIndex),
+    snippet,
+    body,
+  };
+  const idx = state.diffComments.findIndex((c) => c.id === item.id);
+  if (idx >= 0) state.diffComments[idx] = item;
+  else state.diffComments.push(item);
+  state.diffEditor = null;
+  renderDiffDrawer();
+  return true;
+}
+
+async function dispatchWebDiffReview(mode = 'queue') {
+  if (state.diffEditor) {
+    const ta = document.getElementById('web-diff-inline-ta');
+    if (ta && ta.value.trim()) {
+      if (!saveWebDiffEditor()) return;
+    }
+  }
+  if (!state.diffComments.length || !state.activeRoomId) {
+    showToast('请先点击代码行添加至少 1 条批注', 'warn', 2500);
+    return;
+  }
+  const target = dom.webDiffTarget?.value || 'codex';
+  const summaryNote = dom.webDiffNote?.value || '';
+  const text = formatDiffReviewPrompt({
+    comments: state.diffComments,
+    summaryNote,
+    language: state.activeRoom?.language || 'zh',
+  });
+  const ok = await sendMessage(mode, { text, target, images: [] });
+  if (ok) {
+    state.diffComments = [];
+    state.diffEditor = null;
+    if (dom.webDiffNote) dom.webDiffNote.value = '';
+    if (window.innerWidth <= 1080) {
+      state.drawerOpen = false;
+      renderTopBar();
+    }
+    renderDiffDrawer();
+    showToast(mode === 'interrupt' ? '已打断当前执行并发送行级批注' : '已将 Diff 行级批注一键打回修改', 'success', 2600);
+  }
 }
 
 async function loadDrawerData(roomId = state.activeRoomId) {
@@ -2149,7 +2322,7 @@ async function patchActiveRoom(patch, successToast) {
 }
 
 function setComposerTarget(nextTarget) {
-  const valid = ['agy', 'codex', 'all'].includes(nextTarget) ? nextTarget : (nextTarget === 'auto' ? 'agy' : state.target);
+  const valid = ['auto', 'agy', 'codex', 'all'].includes(nextTarget) ? nextTarget : state.target;
   state.target = valid;
   dom.targetSelector.querySelectorAll('.target-pill').forEach((p) => {
     p.classList.toggle('active', p.dataset.target === state.target);
@@ -2420,8 +2593,9 @@ function bindEvents() {
     if (ev.target === dom.modal) closeCreateModal();
   });
   document.addEventListener('keydown', (ev) => {
-    if (ev.key === 'Escape' && !dom.modal.classList.contains('hidden')) {
-      closeCreateModal();
+    if (ev.key === 'Escape') {
+      if (!dom.modal.classList.contains('hidden')) closeCreateModal();
+      if (dom.settingsModal && !dom.settingsModal.classList.contains('hidden')) closeSettingsModal();
     }
   });
   dom.createRoomForm.addEventListener('submit', handleCreateRoomSubmit);
@@ -2432,12 +2606,12 @@ function bindEvents() {
       dom.btnBrowseProjectPath.disabled = true;
       dom.btnBrowseProjectPath.textContent = '选择中…';
       try {
-        const res = await apiJson('/api/system/pick-folder', {
+        const res = await apiFetch('/api/system/pick-folder', {
           method: 'POST',
-          body: JSON.stringify({
+          body: {
             initialDir: dom.inputProjectPath?.value?.trim() || state.activeRoom?.projectPath || '',
             title: 'Open workspace',
-          }),
+          },
         });
         if (!res.cancelled && res.path && dom.inputProjectPath) {
           dom.inputProjectPath.value = res.path;
@@ -2660,6 +2834,190 @@ function bindEvents() {
   dom.btnSendIdle.addEventListener('click', () => sendMessage('queue'));
   dom.btnSendInterrupt.addEventListener('click', () => sendMessage('interrupt'));
   dom.btnSendQueue.addEventListener('click', () => sendMessage('queue'));
+
+  // Settings modal (Providers & Quota Auto-Failover)
+  dom.btnOpenSettings?.addEventListener('click', openSettingsModal);
+  dom.btnTopSettings?.addEventListener('click', openSettingsModal);
+  dom.btnCloseSettings?.addEventListener('click', closeSettingsModal);
+  dom.settingsModal?.addEventListener('click', (ev) => {
+    if (ev.target === dom.settingsModal) closeSettingsModal();
+  });
+
+  // Inline diff review delegation
+  dom.webDiffRangeHint?.addEventListener('click', () => {
+    if (state.diffEditor) {
+      state.diffEditor.pickingEnd = false;
+      renderDiffDrawer();
+    }
+  });
+  dom.btnWebDiffClear?.addEventListener('click', () => {
+    state.diffComments = [];
+    state.diffEditor = null;
+    renderDiffDrawer();
+  });
+  dom.btnWebDiffSend?.addEventListener('click', () => dispatchWebDiffReview('queue'));
+  dom.btnWebDiffSteer?.addEventListener('click', () => dispatchWebDiffReview('interrupt'));
+  dom.drawerPanelDiff?.addEventListener('click', (ev) => {
+    const delBtn = ev.target.closest('[data-web-del-note]');
+    if (delBtn) {
+      state.diffComments = state.diffComments.filter((c) => c.id !== delBtn.dataset.webDelNote);
+      renderDiffDrawer();
+      return;
+    }
+    const editBtn = ev.target.closest('[data-web-edit-note]');
+    if (editBtn) {
+      const found = state.diffComments.find((c) => c.id === editBtn.dataset.webEditNote);
+      if (found) {
+        state.diffEditor = { ...found, pickingEnd: false };
+        renderDiffDrawer();
+        document.getElementById('web-diff-inline-ta')?.focus();
+      }
+      return;
+    }
+    if (ev.target.closest('[data-web-cancel-ed]')) {
+      state.diffEditor = null;
+      renderDiffDrawer();
+      return;
+    }
+    if (ev.target.closest('[data-web-save-ed]')) {
+      saveWebDiffEditor();
+      return;
+    }
+    if (ev.target.closest('[data-web-pick-end]')) {
+      const ta = document.getElementById('web-diff-inline-ta');
+      if (state.diffEditor) {
+        if (ta) state.diffEditor.body = ta.value;
+        state.diffEditor.pickingEnd = !state.diffEditor.pickingEnd;
+        renderDiffDrawer();
+      }
+      return;
+    }
+    const row = ev.target.closest('.web-diff-row');
+    if (row) {
+      const filePath = row.dataset.wdiffPath;
+      const idx = Number(row.dataset.wdiffIdx);
+      const side = row.dataset.wdiffSide;
+      const line = Number(row.dataset.wdiffLine);
+      const ta = document.getElementById('web-diff-inline-ta');
+      const curEd = state.diffEditor;
+      if (curEd && curEd.path === filePath && (ev.shiftKey || curEd.pickingEnd)) {
+        if (ta) curEd.body = ta.value;
+        curEd.endIndex = idx;
+        curEd.endLine = line;
+        if (curEd.startIndex > curEd.endIndex) {
+          const parsed = state.diffParsedByPath.get(filePath);
+          const allLines = parsed?.hunks.flatMap((h) => h.lines) || [];
+          const a = allLines.find((l) => l.index === Math.min(curEd.startIndex, idx));
+          const b = allLines.find((l) => l.index === Math.max(curEd.startIndex, idx));
+          curEd.side = (a?.type === 'del' && b?.type === 'del') ? 'old' : 'new';
+          curEd.startLine = (curEd.side === 'old' ? a?.oldLine : (a?.newLine ?? a?.oldLine)) || line;
+          curEd.endLine = (curEd.side === 'old' ? b?.oldLine : (b?.newLine ?? b?.oldLine)) || line;
+        }
+        curEd.pickingEnd = false;
+      } else {
+        state.diffEditor = {
+          path: filePath, side, startLine: line, endLine: line, startIndex: idx, endIndex: idx, body: '', pickingEnd: false,
+        };
+      }
+      renderDiffDrawer();
+      document.getElementById('web-diff-inline-ta')?.focus();
+    }
+  });
+  dom.drawerPanelDiff?.addEventListener('keydown', (ev) => {
+    if (ev.target?.id === 'web-diff-inline-ta' && ev.key === 'Enter' && (ev.ctrlKey || ev.metaKey)) {
+      ev.preventDefault();
+      saveWebDiffEditor();
+    }
+  });
+
+  bindSettingsModalActions();
+}
+
+// ============================================================================
+// Settings Modal (API Providers & Quota Auto-Failover)
+// ============================================================================
+
+function openSettingsModal() {
+  dom.settingsModal?.classList.remove('hidden');
+  loadProvidersPanel();
+}
+
+function closeSettingsModal() {
+  dom.settingsModal?.classList.add('hidden');
+}
+
+async function loadProvidersPanel() {
+  const statusEl = document.getElementById('web-provider-status');
+  try {
+    const res = await apiFetch('/api/providers');
+    state.providers = Array.isArray(res.providers) ? res.providers : [];
+    const fillSelect = (elId, agent, currentVal, isFallback) => {
+      const sel = document.getElementById(elId);
+      if (!sel) return;
+      const list = state.providers.filter((p) => p.agent === agent);
+      const opts = isFallback
+        ? [{ id: '', name: '不自动切换（关闭）' }, ...list]
+        : list;
+      sel.innerHTML = opts.map((p) => `<option value="${escapeHtml(p.id)}">${escapeHtml(p.name)}</option>`).join('');
+      sel.value = currentVal || (isFallback ? '' : `${agent}-cli-default`);
+      sel.disabled = !state.activeRoom;
+    };
+    fillSelect('web-room-agy-provider', 'agy', state.activeRoom?.agyProviderId || 'agy-cli-default', false);
+    fillSelect('web-room-agy-fallback', 'agy', state.activeRoom?.agyFallbackProviderId || '', true);
+    fillSelect('web-room-codex-provider', 'codex', state.activeRoom?.codexProviderId || 'codex-cli-default', false);
+    fillSelect('web-room-codex-fallback', 'codex', state.activeRoom?.codexFallbackProviderId || '', true);
+
+    const custom = state.providers.filter((p) => !p.builtin);
+    document.getElementById('web-providers-list').innerHTML = custom.length
+      ? custom.map((p) => `
+          <div class="remote-device-row">
+            <div>
+              <strong>${escapeHtml(p.name)}</strong>
+              <span class="mini-tag" style="margin-left:6px">${escapeHtml(p.agent.toUpperCase())}</span>
+              <div class="remote-hint">${escapeHtml(p.baseUrl || 'CLI')} ${p.apiKeyMasked ? `· ${escapeHtml(p.apiKeyMasked)}` : ''}</div>
+            </div>
+            <button type="button" class="hub-mini-btn" data-web-test-provider="${escapeHtml(p.id)}">测试连通</button>
+          </div>
+        `).join('')
+      : '<div class="remote-hint">当前仅使用 CLI 默认来源。你可以在 Antigravity Kilonova 侧边栏设置中新增自定义中转 API 预设。</div>';
+    if (statusEl) statusEl.textContent = state.activeRoom ? '' : '请先选择一个协作房间以配置来源与自动切源。';
+  } catch (err) {
+    if (statusEl) statusEl.textContent = `加载来源失败：${err.message}`;
+  }
+}
+
+function bindSettingsModalActions() {
+  const provStatusEl = document.getElementById('web-provider-status');
+
+  for (const [elId, field] of [
+    ['web-room-agy-provider', 'agyProviderId'],
+    ['web-room-agy-fallback', 'agyFallbackProviderId'],
+    ['web-room-codex-provider', 'codexProviderId'],
+    ['web-room-codex-fallback', 'codexFallbackProviderId'],
+  ]) {
+    document.getElementById(elId)?.addEventListener('change', async (ev) => {
+      if (!state.activeRoomId) return;
+      const val = ev.target.value || null;
+      await patchActiveRoom({ [field]: val }, '已更新房间来源与自动切源策略');
+      if (provStatusEl) provStatusEl.textContent = '已保存并实时生效';
+    });
+  }
+
+  document.getElementById('web-providers-list')?.addEventListener('click', async (ev) => {
+    const btn = ev.target.closest('[data-web-test-provider]');
+    if (!btn) return;
+    btn.disabled = true;
+    try {
+      const res = await apiFetch(`/api/providers/${encodeURIComponent(btn.dataset.webTestProvider)}/test`, {
+        method: 'POST',
+      });
+      if (provStatusEl) provStatusEl.textContent = `连通状态：${res.status} · 检测到 ${res.models?.length || 0} 个模型${res.error ? `（${res.error}）` : ''}`;
+    } catch (err) {
+      if (provStatusEl) provStatusEl.textContent = `测试失败：${err.message}`;
+    } finally {
+      btn.disabled = false;
+    }
+  });
 }
 
 // ============================================================================

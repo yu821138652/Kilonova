@@ -419,6 +419,8 @@ export async function createKilonovaServer({
 
           await hub.providers.resolve('agy', body.agyProviderId);
           await hub.providers.resolve('codex', body.codexProviderId);
+          if (body.agyFallbackProviderId) await hub.providers.resolve('agy', body.agyFallbackProviderId);
+          if (body.codexFallbackProviderId) await hub.providers.resolve('codex', body.codexFallbackProviderId);
           const room = await orchestrator.createRoom({
             ...body,
             projectPath: resolvedProject,

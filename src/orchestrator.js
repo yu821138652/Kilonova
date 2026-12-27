@@ -3,7 +3,7 @@ import crypto from 'node:crypto';
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
-import { buildProviderHistory, getProviderHistory, ProviderStore, redactSecrets } from './providers.js';
+import { buildProviderHistory, getProviderHistory, isQuotaOrRateLimitError, ProviderStore, redactSecrets } from './providers.js';
 import { getProviderSession, MAX_MESSAGE_ATTACHMENTS, roomProviderKey, runtimeSessionId, usesProviderHistory } from './store.js';
 import { EventEmitter } from 'node:events';
 import {
@@ -534,9 +534,15 @@ export class RoomSession extends EventEmitter {
 
   async updateRoomConfig(patch) {
     const switching = [];
-    for (const agent of ['agy', 'codex']) if (patch[`${agent}ProviderId`] !== undefined) {
-      await this.providers.resolve(agent, patch[`${agent}ProviderId`]);
-      if (roomProviderKey(this.room, agent) !== roomProviderKey({ ...this.room, ...patch }, agent)) switching.push(agent);
+    for (const agent of ['agy', 'codex']) {
+      if (patch[`${agent}ProviderId`] !== undefined) {
+        await this.providers.resolve(agent, patch[`${agent}ProviderId`]);
+        if (roomProviderKey(this.room, agent) !== roomProviderKey({ ...this.room, ...patch }, agent)) switching.push(agent);
+      }
+      const fbField = `${agent}FallbackProviderId`;
+      if (patch[fbField]) {
+        await this.providers.resolve(agent, patch[fbField]);
+      }
     }
     return this._withProviderReset(switching, () => this._applyRoomConfig(patch));
   }
@@ -1022,9 +1028,103 @@ export class RoomSession extends EventEmitter {
         initialPrompt.recoveryContext = [desktop, initialPrompt.recoveryContext].filter(Boolean).join('\n\n');
         adapter.bootstrapDesktopId = null;
       }
-      result = stopped() ? { aborted: true } : await send(buildTurnPrompt(initialPrompt));
+      let activeCarryHistory = carryHistory;
+      let primaryFailure = null;
+      try {
+        result = stopped() ? { aborted: true } : await send(buildTurnPrompt(initialPrompt));
+      } catch (sendErr) {
+        primaryFailure = sendErr;
+      }
+
+      const quotaReason = primaryFailure?.message || result?.error || result?.poisonedReason || '';
+      const currentProviderKey = roomProviderKey(this.room, agent);
+      const fallbackId = this.room[`${agent}FallbackProviderId`];
+      if (
+        !stopped()
+        && !result?.aborted
+        && quotaReason
+        && isQuotaOrRateLimitError(quotaReason)
+        && fallbackId
+        && fallbackId !== currentProviderKey
+      ) {
+        const fbProvider = await this.providers.resolve(agent, fallbackId).catch(() => null);
+        if (fbProvider) {
+          if (agent === 'codex' && releaseCodexWriter && fbProvider.mode !== 'cli') {
+            await releaseCodexWriter();
+            releaseCodexWriter = null;
+          } else if (agent === 'codex' && !releaseCodexWriter && fbProvider.mode === 'cli' && typeof this.claimCodexWriter === 'function') {
+            releaseCodexWriter = await this.claimCodexWriter(this.room.id, 'relay');
+          }
+          await adapter?.dispose?.().catch(() => {});
+          this.adapters[agent] = null;
+          const nextModel = fbProvider.defaultModel || null;
+          const updatedRoom = await this.store.updateRoom(this.room.id, {
+            [`${agent}ProviderId`]: fbProvider.id,
+            [`${agent}Model`]: nextModel,
+          });
+          if (updatedRoom) this.room = updatedRoom;
+          activeCarryHistory = usesProviderHistory(this.room, agent);
+
+          const reasonShort = String(quotaReason).replace(/\s+/g, ' ').trim().slice(0, 140);
+          const failoverMsg = await this.store.appendMessage(this.room.id, {
+            id: makeId('msg'),
+            sender: 'system',
+            role: 'system',
+            target: agent,
+            kind: 'system',
+            text: `⚡ ${AGENT_DISPLAY_NAMES[agent]} 当前来源触发额度或限流（${reasonShort}），已自动切换至备用来源「${fbProvider.name}」并无缝续跑当前回合。`,
+            meta: {
+              reason: 'quota_auto_failover',
+              agent,
+              fromProviderId: currentProviderKey,
+              toProviderId: fbProvider.id,
+              toProviderName: fbProvider.name,
+            },
+          });
+          this.broadcast('message_start', {
+            messageId: failoverMsg.id,
+            turnId: null,
+            sender: 'system',
+            role: 'system',
+            message: failoverMsg,
+          });
+          this.broadcast('message_complete', {
+            messageId: failoverMsg.id,
+            turnId: null,
+            sender: 'system',
+            text: failoverMsg.text,
+            aborted: false,
+            sessionId: null,
+            message: failoverMsg,
+          });
+          this.broadcast('room_updated', { room: { ...this.room }, status: this.getStatus() });
+
+          adapter = await this._ensureAdapter(agent, true, readOnly);
+          primaryFailure = null;
+          result = {};
+          turnId = makeId('turn');
+          if (this._activeTurns[agent]) this._activeTurns[agent].turnId = turnId;
+          Object.assign(liveMessage, {
+            turnId, text: '', thought: '', tools: [],
+            meta: { ...(liveMessage.meta || {}), autoFailoverFrom: currentProviderKey, autoFailoverTo: fbProvider.id },
+          });
+          this.broadcast('message_start', {
+            messageId, turnId, sender: agent, role: effectiveRole, message: { ...liveMessage },
+          });
+          const replay = getProviderHistory(history, null, triggerMessageId);
+          const images = [...replay.flatMap(m => m.attachments || []), ...(task.triggerAttachments || [])];
+          turnAttachments = [...new Map(images.map(att => [att.id, att])).values()].slice(-MAX_MESSAGE_ATTACHMENTS);
+          const fbLedger = await this.store.readLedger(this.room.id);
+          const recoveryContext = buildProviderHistory(replay, fbLedger, this.room.language);
+          if (!stopped()) {
+            result = await send(buildTurnPrompt({ ...prompt, unseenMessages: [], recoveryContext }));
+          }
+        }
+      }
+      if (primaryFailure) throw primaryFailure;
+
       if (result.poisonedReason && !result.aborted && !stopped()) {
-        if (carryHistory && !checkpoint) {
+        if (activeCarryHistory && !checkpoint) {
           throw new Error(`当前来源无法载入房间上下文：${result.poisonedReason}`);
         }
         const previousSessionId = adapter.sessionId || null;
@@ -1048,12 +1148,12 @@ export class RoomSession extends EventEmitter {
         this.broadcast('message_start', {
           messageId, turnId, sender: agent, role: effectiveRole, message: { ...liveMessage },
         });
-        const replay = carryHistory ? getProviderHistory(history, null, triggerMessageId) : null;
+        const replay = activeCarryHistory ? getProviderHistory(history, null, triggerMessageId) : null;
         if (replay) {
           const images = [...replay.flatMap(m => m.attachments || []), ...(task.triggerAttachments || [])];
           turnAttachments = [...new Map(images.map(att => [att.id, att])).values()].slice(-MAX_MESSAGE_ATTACHMENTS);
         }
-        const recoveryContext = replay ? buildProviderHistory(replay, ledger, this.room.language) : buildSessionRecoveryContext({
+        const recoveryContext = replay ? buildProviderHistory(replay, ledger || await this.store.readLedger(this.room.id), this.room.language) : buildSessionRecoveryContext({
           messages: history, ledger: await this.store.readLedger(this.room.id),
           excludeMessageId: triggerMessageId, language: this.room.language,
         });
@@ -1067,7 +1167,7 @@ export class RoomSession extends EventEmitter {
       if (result.sessionId) {
         await this._recordSessionId(agent, result.sessionId, adapter.providerKey);
       }
-      if (carryHistory) continuity = {
+      if (activeCarryHistory) continuity = {
         providerKey: adapter.providerKey, sessionId: result.sessionId || adapter.sessionId,
         throughId: history.at(-1)?.id,
       };

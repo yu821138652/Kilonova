@@ -8,7 +8,7 @@
 
 *A zero-dependency local Shared Hub & symmetric dual-client collaboration console for Antigravity and Codex.*
 
-[![Release](https://img.shields.io/badge/release-v1.2.0-818CF8)](https://github.com/yu821138652/Kilonova/releases/tag/v1.2.0)
+[![Release](https://img.shields.io/badge/release-v1.3.0-818CF8)](https://github.com/yu821138652/Kilonova/releases/tag/v1.3.0)
 [![CI](https://img.shields.io/badge/CI-GitHub%20Actions-2088FF)](https://github.com/yu821138652/Kilonova/actions/workflows/ci.yml)
 [![Node.js >= 22](https://img.shields.io/badge/Node.js-24%2B%20%28%3E%3D22%29-339933?logo=node.js&logoColor=white)](https://nodejs.org/)
 [![Zero Dependencies](https://img.shields.io/badge/dependencies-0-22D3EE)](#core-engineering-guarantees)
@@ -32,11 +32,13 @@
 
 Running **Antigravity (Gemini)** and **Codex (GPT)** side by side usually leaves both agents blind to each other—forcing you to copy-paste specs, diffs, and test outputs back and forth while burning gigabytes of RAM across duplicate windows.
 
-**Kilonova v1.2** is a **zero-dependency Node.js Shared Hub** that turns Antigravity and Codex into a coordinated dual-star team with full native ecosystem fidelity:
+**Kilonova v1.3** is a **zero-dependency Node.js Shared Hub** that turns Antigravity and Codex into a coordinated dual-star team with full native ecosystem fidelity:
 
 - **In-IDE Dual-Star Console (Recommended)**: After installing the plugins, open **`Kilonova`** directly inside Antigravity Desktop's left sidebar (full-page view) or right **`Kilonova`** side pane—**no separate browser needed**.
+- **Interactive Line-by-Line Diff Review**: Click any line or select multi-line ranges in the built-in Diff drawer to leave inline review annotations and dispatch structured fix instructions (queue or interrupt-steer) in one click.
+- **Automatic Quota / Rate-Limit Failover**: Configure per-room fallback API providers for Antigravity and Codex; on `429` or `RESOURCE_EXHAUSTED`, Kilonova automatically switches to the backup relay and replays room context mid-turn.
 - **Symmetric Dual-Client Sync**: Native plugins, MCP, and lifecycle hooks keep Antigravity Desktop and Codex Desktop synced incrementally, with heartbeat-leased single-thread coordination so Codex never spawns duplicate desktop threads.
-- **Optional Standalone Deep-Space Web UI**: Run `kilonova` anytime for a standalone browser workspace with live SSE streaming and a 3-tab observability drawer (`Workspace Diff` / `Shared Ledger` / `Jobs & Leases`).
+- **Optional Standalone Deep-Space Web UI**: Run `kilonova` anytime for a standalone browser workspace (with `✦ Auto-Collaborate`, `@Antigravity`, `@Codex`, `@All`) and a 3-tab observability drawer (`Workspace Diff & Review` / `Shared Ledger` / `Jobs & Leases`).
 
 ---
 

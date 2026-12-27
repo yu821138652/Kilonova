@@ -56,6 +56,8 @@ export const MCP_TOOL_DEFINITIONS = Object.freeze([
         providerId: { type: 'string' },
         agyProviderId: { type: ['string', 'null'] },
         codexProviderId: { type: ['string', 'null'] },
+        agyFallbackProviderId: { type: ['string', 'null'] },
+        codexFallbackProviderId: { type: ['string', 'null'] },
         agyModel: { type: 'string' },
         codexModel: { type: 'string' },
         agyEffort: { type: 'string' },
@@ -129,8 +131,8 @@ export const MCP_TOOL_DEFINITIONS = Object.freeze([
       properties: {
         action: {
           type: 'string',
-          enum: ['create', 'update', 'interrupt', 'approve', 'delete', 'restart', 'pick_folder', 'bind_session', 'create_desktop_conversation', 'export_desktop_sync', 'get_attachment', 'load_messages', 'save_provider', 'delete_provider', 'test_provider'],
-          description: 'Room control action to perform (restart reloads CLI auth/models/adapters; pick_folder opens native folder chooser; bind_session binds/unbinds a desktop conversation ID; create_desktop_conversation creates and binds a matching Antigravity Desktop conversation; export_desktop_sync exports/writes desktop sync markdown without advancing desktop hook cursor).',
+          enum: ['create', 'update', 'interrupt', 'approve', 'delete', 'restart', 'pick_folder', 'bind_session', 'create_desktop_conversation', 'export_desktop_sync', 'get_attachment', 'load_messages', 'save_provider', 'delete_provider', 'test_provider', 'get_diff'],
+          description: 'Room control action to perform (includes get_diff for line-by-line diff review, provider management, desktop session binding, and lifecycle controls).',
         },
         roomId: { type: 'string' },
         projectPath: { type: 'string' },
@@ -150,6 +152,8 @@ export const MCP_TOOL_DEFINITIONS = Object.freeze([
         providerId: { type: 'string' },
         agyProviderId: { type: ['string', 'null'] },
         codexProviderId: { type: ['string', 'null'] },
+        agyFallbackProviderId: { type: ['string', 'null'] },
+        codexFallbackProviderId: { type: ['string', 'null'] },
         agyModel: { type: 'string' },
         codexModel: { type: 'string' },
         agyEffort: { type: 'string' },
@@ -410,6 +414,8 @@ function normalizeRoomSummary(room) {
     sessions,
     agyProviderId: room.agyProviderId ?? null,
     codexProviderId: room.codexProviderId ?? null,
+    agyFallbackProviderId: room.agyFallbackProviderId ?? null,
+    codexFallbackProviderId: room.codexFallbackProviderId ?? null,
     agyModel: room.agyModel ?? null,
     codexModel: room.codexModel ?? null,
     agyEffort: room.agyEffort ?? null,
@@ -574,6 +580,8 @@ function buildPaneStructuredContent({
           sessions: normalizeRoomSessionsSummary(r),
           agyProviderId: r.agyProviderId ?? null,
           codexProviderId: r.codexProviderId ?? null,
+          agyFallbackProviderId: r.agyFallbackProviderId ?? null,
+          codexFallbackProviderId: r.codexFallbackProviderId ?? null,
           agyModel: r.agyModel ?? null,
           codexModel: r.codexModel ?? null,
           agyEffort: r.agyEffort ?? null,
@@ -1072,6 +1080,8 @@ export function createMcpServer({
         force: Boolean(safeArgs.force),
         agyProviderId: safeArgs.agyProviderId,
         codexProviderId: safeArgs.codexProviderId,
+        agyFallbackProviderId: safeArgs.agyFallbackProviderId,
+        codexFallbackProviderId: safeArgs.codexFallbackProviderId,
         agyModel: safeArgs.agyModel,
         codexModel: safeArgs.codexModel,
         agyEffort: safeArgs.agyEffort,
@@ -1362,8 +1372,22 @@ export function createMcpServer({
           },
         };
       }
-      if (!['create', 'update', 'interrupt', 'approve', 'delete', 'restart', 'pick_folder', 'bind_session', 'create_desktop_conversation', 'export_desktop_sync', 'get_attachment', 'load_messages', 'save_provider', 'delete_provider', 'test_provider'].includes(action)) {
-        throw new Error('kilonova_room_control requires action: "create" | "update" | "interrupt" | "approve" | "delete" | "restart" | "pick_folder" | "bind_session" | "create_desktop_conversation" | "export_desktop_sync" | "get_attachment" | "load_messages".');
+      if (action === 'get_diff') {
+        const room = await resolveRoom(activeHub, {
+          roomId: safeArgs.roomId,
+          projectPath: safeArgs.projectPath,
+          allowMostRecent: true,
+          allowAmbiguous: true,
+        });
+        if (!room) throw new Error('No Kilonova room found to inspect diff.');
+        const diff = await activeHub.getRoomDiff(room.id);
+        return {
+          content: [{ type: 'text', text: diff?.summary || '当前工作区干净，暂无未提交改动。' }],
+          structuredContent: { tool: name, action, roomId: room.id, diff },
+        };
+      }
+      if (!['create', 'update', 'interrupt', 'approve', 'delete', 'restart', 'pick_folder', 'bind_session', 'create_desktop_conversation', 'export_desktop_sync', 'get_attachment', 'load_messages', 'save_provider', 'delete_provider', 'test_provider', 'get_diff'].includes(action)) {
+        throw new Error('kilonova_room_control requires action: "create" | "update" | "interrupt" | "approve" | "delete" | "restart" | "pick_folder" | "bind_session" | "create_desktop_conversation" | "export_desktop_sync" | "get_attachment" | "load_messages" | "save_provider" | "delete_provider" | "test_provider" | "get_diff".');
       }
 
       if (action === 'create_desktop_conversation') {
@@ -1574,8 +1598,10 @@ export function createMcpServer({
           codexDesktopSessionId: safeArgs.codexDesktopSessionId ?? safeArgs.codexSessionId,
           force: Boolean(safeArgs.force),
           agyProviderId: safeArgs.agyProviderId,
-        codexProviderId: safeArgs.codexProviderId,
-        agyModel: safeArgs.agyModel,
+          codexProviderId: safeArgs.codexProviderId,
+          agyFallbackProviderId: safeArgs.agyFallbackProviderId,
+          codexFallbackProviderId: safeArgs.codexFallbackProviderId,
+          agyModel: safeArgs.agyModel,
           codexModel: safeArgs.codexModel,
           agyEffort: safeArgs.agyEffort,
           codexEffort: safeArgs.codexEffort,
@@ -1629,6 +1655,8 @@ export function createMcpServer({
         for (const agent of ['agy', 'codex']) {
           const field = `${agent}ProviderId`;
           if (safeArgs[field] !== undefined) patch[field] = safeArgs[field];
+          const fbField = `${agent}FallbackProviderId`;
+          if (safeArgs[fbField] !== undefined) patch[fbField] = safeArgs[fbField];
           const id = safeArgs[field] !== undefined ? safeArgs[field] : room[field];
           if (id && !id.endsWith('-cli-default')) roomCatalog[agent] = await activeHub.testProvider(id, { force: false });
         }
